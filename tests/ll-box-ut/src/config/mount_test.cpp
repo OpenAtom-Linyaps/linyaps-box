@@ -192,8 +192,8 @@ TEST(MountParse, ExtensionOptionsParsed)
   ])");
     ASSERT_TRUE(config.mounts.has_value());
     const auto flags = (*config.mounts)[0].extension_flags;
-    EXPECT_NE(flags & mount::extension::copy_symlink, mount::extension::none);
-    EXPECT_NE(flags & mount::extension::tmpcopyup, mount::extension::none);
+    EXPECT_NE(flags & mount::extension::copy_symlink, mount::extension{ });
+    EXPECT_NE(flags & mount::extension::tmpcopyup, mount::extension{ });
 }
 
 TEST(MountParse, OptionsMustBeAnArray)

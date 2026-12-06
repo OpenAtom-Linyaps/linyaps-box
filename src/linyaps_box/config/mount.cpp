@@ -40,7 +40,7 @@ constexpr std::array<mount_option, 59> mount_options{
       // vfs
       { "bind", static_cast<uint32_t>(vfs_flag::bind), option_kind::vfs, false },
       { "dirsync", static_cast<uint32_t>(vfs_flag::dirsync), option_kind::vfs, false },
-      { "defaults", static_cast<uint32_t>(vfs_flag::none), option_kind::vfs, false },
+      { "defaults", 0U, option_kind::vfs, false },
       { "iversion", static_cast<uint32_t>(vfs_flag::iversion), option_kind::vfs, false },
       { "lazytime", static_cast<uint32_t>(vfs_flag::lazytime), option_kind::vfs, false },
       { "mand", static_cast<uint32_t>(vfs_flag::mand), option_kind::vfs, false },

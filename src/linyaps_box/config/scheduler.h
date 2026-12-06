@@ -13,7 +13,6 @@
 namespace linyaps_box::config {
 
 enum class scheduler_flag : std::uint8_t {
-    none = 0U,
     reset_on_fork = (1U << 0U),
     reclaim = (1U << 1U),
     dl_overrun = (1U << 2U),

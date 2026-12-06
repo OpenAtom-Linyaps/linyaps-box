@@ -14,7 +14,6 @@
 namespace linyaps_box::config {
 
 enum class memory_policy_flag : std::uint8_t {
-    none = 0U,
     numa_balancing = (1U << 0U),
     relative_nodes = (1U << 1U),
     static_nodes = (1U << 2U),

@@ -13,7 +13,6 @@
 namespace linyaps_box::config {
 
 enum class device_rule_access_flag : std::uint8_t {
-    none = 0U,
     read = (1U << 0U),
     write = (1U << 1U),
     mknod = (1U << 2U),

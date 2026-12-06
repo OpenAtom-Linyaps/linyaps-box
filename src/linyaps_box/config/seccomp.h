@@ -16,7 +16,6 @@
 namespace linyaps_box::config {
 
 enum class seccomp_flag : std::uint8_t {
-    none = 0U,
     tsync = (1U << 0U),
     log = (1U << 1U),
     spec_allow = (1U << 2U),
