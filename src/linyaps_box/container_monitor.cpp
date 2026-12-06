@@ -26,7 +26,7 @@ auto detect_host_tty() -> std::optional<terminal_slave>
     LINYAPS_BOX_LOG_DEBUG("detect host available tty");
 
     for (const auto io : { STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO }) {
-        utils::file_descriptor fd{ io, false };
+        os::file_descriptor fd{ io, false };
         const auto ret = os::isatty(fd);
         if (UNLIKELY(!ret)) {
             continue;
@@ -113,11 +113,11 @@ auto container_monitor::handle_signals() -> void
         struct signalfd_siginfo info{ };
         auto [istatus, bytes_read] = signal_fd.read(info);
 
-        if (istatus == utils::IOStatus::TryAgain) {
+        if (istatus == os::IOStatus::TryAgain) {
             break;
         }
 
-        if (istatus != utils::IOStatus::Success) {
+        if (istatus != os::IOStatus::Success) {
             throw std::runtime_error("failed to read signalfd");
         }
 
@@ -172,8 +172,8 @@ auto container_monitor::kill_child() noexcept -> int
 }
 
 auto container_monitor::enable_io_forwarding(terminal_master pty,
-                                             const linyaps_box::utils::file_descriptor &in,
-                                             const linyaps_box::utils::file_descriptor &out,
+                                             const linyaps_box::os::file_descriptor &in,
+                                             const linyaps_box::os::file_descriptor &out,
                                              bool mirror_host_size) -> void
 {
     host_tty = detect_host_tty();

@@ -59,7 +59,7 @@ auto endpoint::from_path(const std::filesystem::path &path) noexcept -> os::Resu
     return ep;
 }
 
-auto send(utils::file_descriptor_ref fd,
+auto send(os::file_descriptor_ref fd,
           utils::span<const std::byte> buf,
           utils::bitflags<sys::send_flag> flags) noexcept -> Result<std::size_t>
 {
@@ -77,7 +77,7 @@ auto send(utils::file_descriptor_ref fd,
     }
 }
 
-auto sendmsg(utils::file_descriptor_ref fd,
+auto sendmsg(os::file_descriptor_ref fd,
              const io_slice &iov,
              const ancillary_buffer_writer &control,
              utils::bitflags<sys::send_flag> flags) noexcept -> Result<std::size_t>
@@ -107,7 +107,7 @@ auto sendmsg(utils::file_descriptor_ref fd,
     }
 }
 
-auto recv(utils::file_descriptor_ref fd,
+auto recv(os::file_descriptor_ref fd,
           utils::span<std::byte> buf,
           utils::bitflags<sys::recv_flag> flags) noexcept -> Result<std::size_t>
 {
@@ -125,7 +125,7 @@ auto recv(utils::file_descriptor_ref fd,
     }
 }
 
-auto recvmsg(utils::file_descriptor_ref fd,
+auto recvmsg(os::file_descriptor_ref fd,
              const mutable_io_slice &iov,
              const ancillary_buffer &control,
              utils::bitflags<sys::recv_flag> flags) noexcept -> Result<RecvMsg>
@@ -222,7 +222,7 @@ auto ancillary_message_view::raw_data() const noexcept -> utils::span<const std:
 auto socket(sys::address_family domain,
             sys::socket_type type,
             utils::bitflags<sys::socket_flag> flags,
-            int protocol) noexcept -> Result<utils::file_descriptor>
+            int protocol) noexcept -> Result<os::file_descriptor>
 {
     const auto fd = ::socket(static_cast<int>(domain),
                              static_cast<unsigned int>(type) | flags.to_raw(),
@@ -231,14 +231,14 @@ auto socket(sys::address_family domain,
         return unexpected{ make_error_code(errno) };
     }
 
-    return utils::file_descriptor{ fd };
+    return os::file_descriptor{ fd };
 }
 
 auto socketpair(sys::address_family domain,
                 sys::socket_type type,
                 utils::bitflags<sys::socket_flag> flags,
                 int protocol) noexcept
-  -> Result<std::pair<utils::file_descriptor, utils::file_descriptor>>
+  -> Result<std::pair<os::file_descriptor, os::file_descriptor>>
 {
     std::array<int, 2> fds; // NOLINT
     if (UNLIKELY(::socketpair(static_cast<int>(domain),
@@ -249,10 +249,10 @@ auto socketpair(sys::address_family domain,
         return unexpected{ make_error_code(errno) };
     }
 
-    return std::make_pair(utils::file_descriptor{ fds[0] }, utils::file_descriptor{ fds[1] });
+    return std::make_pair(os::file_descriptor{ fds[0] }, os::file_descriptor{ fds[1] });
 }
 
-auto connect(utils::file_descriptor_ref fd, const endpoint &ep) noexcept -> Result<void>
+auto connect(os::file_descriptor_ref fd, const endpoint &ep) noexcept -> Result<void>
 {
     while (true) {
         if (LIKELY(::connect(fd, ep.data(), ep.size()) == 0)) {

@@ -382,8 +382,8 @@ auto exec_parent_process(protocol::parent_message_channel sync,
     // between pid_report and proceed.
     sync.send_proceed();
 
-    auto in = linyaps_box::utils::file_descriptor{ STDIN_FILENO, false };
-    auto out = linyaps_box::utils::file_descriptor{ STDOUT_FILENO, false };
+    auto in = linyaps_box::os::file_descriptor{ STDIN_FILENO, false };
+    auto out = linyaps_box::os::file_descriptor{ STDOUT_FILENO, false };
 
     bool changed{ false };
     auto in_flags = in.flags();

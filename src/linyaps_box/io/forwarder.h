@@ -6,7 +6,7 @@
 
 #include "linyaps_box/infra/ringbuffer.h"
 #include "linyaps_box/io/epoll.h"
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 namespace linyaps_box::io {
 
@@ -22,13 +22,13 @@ public:
 
     ~Forwarder() noexcept;
 
-    auto set_src(const utils::file_descriptor &src) -> void;
+    auto set_src(const os::file_descriptor &src) -> void;
 
-    [[nodiscard]] auto src() const noexcept -> const utils::file_descriptor & { return *src_.fd; }
+    [[nodiscard]] auto src() const noexcept -> const os::file_descriptor & { return *src_.fd; }
 
-    auto set_dst(const utils::file_descriptor &dst) -> void;
+    auto set_dst(const os::file_descriptor &dst) -> void;
 
-    [[nodiscard]] auto dst() const noexcept -> const utils::file_descriptor & { return *dst_.fd; }
+    [[nodiscard]] auto dst() const noexcept -> const os::file_descriptor & { return *dst_.fd; }
 
     auto mark_src_eof() noexcept -> void { src_eof = true; }
 
@@ -46,7 +46,7 @@ public:
 private:
     struct FdContext
     {
-        const utils::file_descriptor *fd{ nullptr };
+        const os::file_descriptor *fd{ nullptr };
         bool pollable{ false };
     };
 

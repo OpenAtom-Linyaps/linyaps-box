@@ -19,7 +19,7 @@ auto disabled_cgroup_manager::create_cgroup([[maybe_unused]] const cgroup_option
 }
 
 void disabled_cgroup_manager::precreate_cgroup([[maybe_unused]] const cgroup_options &options,
-                                               [[maybe_unused]] utils::file_descriptor &dirfd)
+                                               [[maybe_unused]] os::file_descriptor &dirfd)
 {
 }
 

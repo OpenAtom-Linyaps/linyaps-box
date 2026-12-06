@@ -51,7 +51,7 @@ auto to_process_state(char c) noexcept -> process_state
 
 constexpr auto stat_buf_size = std::size_t{ 1024 };
 
-auto read_stat_through(utils::file_descriptor_ref proc_fd) noexcept -> os::Result<process_stat>
+auto read_stat_through(os::file_descriptor_ref proc_fd) noexcept -> os::Result<process_stat>
 {
     using os::sys::access_mode;
     using os::sys::open_flag;
@@ -174,7 +174,7 @@ auto process_handle::open(pid_t pid) -> os::Result<process_handle>
         return os::unexpected{ proc_fd.error() };
     }
 
-    std::optional<utils::file_descriptor> pidfd;
+    std::optional<os::file_descriptor> pidfd;
     if (pidfd_supported) {
         auto ret = os::pidfd_open(pid);
         if (ret.has_value()) {

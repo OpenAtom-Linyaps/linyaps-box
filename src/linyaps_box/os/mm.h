@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <sys/mman.h>
 
@@ -77,7 +77,7 @@ LINYAPS_REGISTER_ENUM_TABLE(map_flag,
                         std::size_t length,
                         utils::bitflags<sys::prot_flag> prots,
                         utils::bitflags<sys::map_flag> maps,
-                        utils::file_descriptor_ref fd,
+                        os::file_descriptor_ref fd,
                         off_t offset) noexcept -> Result<void *>;
 
 [[nodiscard]] auto mmap_anonymous(void *ptr,

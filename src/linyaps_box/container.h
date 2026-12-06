@@ -8,8 +8,8 @@
 #include "linyaps_box/config/oci_config.h"
 #include "linyaps_box/container_ref.h"
 #include "linyaps_box/infra/unix_socket.h"
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/status_directory.h"
-#include "linyaps_box/utils/file_describer.h"
 
 namespace linyaps_box {
 
@@ -65,7 +65,7 @@ public:
     auto set_mount_dev_from_host() noexcept { mount_dev_from_host_ = true; }
 
 private:
-    void cgroup_preenter(const cgroup_options &options, utils::file_descriptor &dirfd);
+    void cgroup_preenter(const cgroup_options &options, os::file_descriptor &dirfd);
     config::oci_config config;
     std::filesystem::path bundle;
     std::unique_ptr<cgroup_manager> manager;

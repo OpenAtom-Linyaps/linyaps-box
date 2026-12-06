@@ -4,8 +4,8 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <optional>
 #include <string_view>
@@ -84,7 +84,7 @@ public:
 
     [[nodiscard]] auto pid() const noexcept -> pid_t { return pid_; }
 
-    [[nodiscard]] auto fd() const noexcept -> utils::file_descriptor_ref { return proc_fd_.ref(); }
+    [[nodiscard]] auto fd() const noexcept -> os::file_descriptor_ref { return proc_fd_.ref(); }
 
     process_handle(const process_handle &) = delete;
     auto operator=(const process_handle &) -> process_handle & = delete;
@@ -96,16 +96,16 @@ public:
 
 private:
     process_handle(pid_t pid,
-                   utils::file_descriptor proc_fd,
-                   std::optional<utils::file_descriptor> pidfd) noexcept
+                   os::file_descriptor proc_fd,
+                   std::optional<os::file_descriptor> pidfd) noexcept
         : pidfd_(std::move(pidfd))
         , proc_fd_(std::move(proc_fd))
         , pid_(pid)
     {
     }
 
-    std::optional<utils::file_descriptor> pidfd_;
-    utils::file_descriptor proc_fd_;
+    std::optional<os::file_descriptor> pidfd_;
+    os::file_descriptor proc_fd_;
     pid_t pid_;
 };
 

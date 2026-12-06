@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 #include <csignal> // IWYU pragma: keep
 
@@ -20,6 +20,6 @@ auto sigaction(int sig, const struct sigaction &new_act, struct sigaction *old_a
 
 auto reset_signals(const sigset_t &set) -> void;
 
-auto create_signalfd(const sigset_t &set, bool nonblock = true) -> file_descriptor;
+auto create_signalfd(const sigset_t &set, bool nonblock = true) -> os::file_descriptor;
 
 } // namespace linyaps_box::utils

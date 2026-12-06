@@ -29,7 +29,7 @@ using os::sys::at_flag;
 using os::sys::open_flag;
 using os::sys::open_option;
 using os::sys::openat2_resolve;
-using file_descriptor = utils::file_descriptor;
+using file_descriptor = os::file_descriptor;
 
 // The emulated resolver processes one component at a
 // time, so the kernel's MAXSYMLINKS (40) can be exhausted more easily than with
@@ -40,7 +40,7 @@ constexpr auto max_symlinks = 128;
 // | RESOLVE_NO_MAGICLINKS).
 [[nodiscard]] auto probe_openat2() noexcept -> bool
 {
-    auto probe = os::openat2(utils::file_descriptor_ref::cwd(),
+    auto probe = os::openat2(os::file_descriptor_ref::cwd(),
                              ".",
                              { open_option(open_flag::cloexec, access_mode::path),
                                std::filesystem::perms::none,
@@ -100,7 +100,7 @@ constexpr auto max_symlinks = 128;
 
 // Filesystems known to use nd_jump_link() for magic-links.
 // Following absolute symlinks on these filesystems in userspace is unsafe.
-[[nodiscard]] auto is_magiclink_filesystem(utils::file_descriptor_ref fd) noexcept -> bool
+[[nodiscard]] auto is_magiclink_filesystem(os::file_descriptor_ref fd) noexcept -> bool
 {
     return os::fstatfs(fd)
       .transform([](struct statfs s) {
@@ -138,8 +138,8 @@ constexpr auto max_symlinks = 128;
 // Verify that we should follow the symlink as per fs.protected_symlinks
 // and MS_NOSYMFOLLOW.  Because we emulate symlink following in userspace,
 // the kernel cannot apply these restrictions so we need to emulate them.
-[[nodiscard]] auto may_follow_link(utils::file_descriptor_ref dir_fd,
-                                   utils::file_descriptor_ref link_fd) noexcept -> Result<void>
+[[nodiscard]] auto may_follow_link(os::file_descriptor_ref dir_fd,
+                                   os::file_descriptor_ref link_fd) noexcept -> Result<void>
 {
     // MS_NOSYMFOLLOW: if the symlink is on a mount with this flag, block
     // resolution to match the behaviour of openat2.
@@ -194,9 +194,9 @@ constexpr auto max_symlinks = 128;
 
 // Verifies via /proc/self/fd that the current fd matches the expected path
 // and that the root hasn't been moved.
-[[nodiscard]] auto check_current(utils::file_descriptor_ref root_fd,
+[[nodiscard]] auto check_current(os::file_descriptor_ref root_fd,
                                  const std::filesystem::path &root_proc_path,
-                                 utils::file_descriptor_ref current_fd,
+                                 os::file_descriptor_ref current_fd,
                                  const std::filesystem::path &expected_path) noexcept
   -> Result<void>
 {
@@ -247,7 +247,7 @@ struct symlink_entry
     std::size_t consumed{ 0 };             // how many target_parts have been walked
 };
 
-auto resolve_partial(utils::file_descriptor_ref root_fd,
+auto resolve_partial(os::file_descriptor_ref root_fd,
                      const std::filesystem::path &path,
                      bool no_follow_trailing = false) noexcept -> Result<partial_lookup>
 {
@@ -469,7 +469,7 @@ auto resolve_partial(utils::file_descriptor_ref root_fd,
     return partial_lookup{ std::move(current), { }, { } };
 }
 
-auto resolve_scoped(utils::file_descriptor_ref root_fd,
+auto resolve_scoped(os::file_descriptor_ref root_fd,
                     const std::filesystem::path &path,
                     bool no_follow_trailing) noexcept -> Result<file_descriptor>
 {
@@ -491,7 +491,7 @@ struct resolved_parent
     std::string name; // basename
 };
 
-auto resolve_parent(utils::file_descriptor_ref root_fd, const std::filesystem::path &path)
+auto resolve_parent(os::file_descriptor_ref root_fd, const std::filesystem::path &path)
   -> Result<resolved_parent>
 {
     auto name = path.filename().string();
@@ -514,7 +514,7 @@ auto resolve_parent(utils::file_descriptor_ref root_fd, const std::filesystem::p
     return resolved_parent{ std::move(*dir), std::move(name) };
 }
 
-auto remove_dirent(utils::file_descriptor_ref dirfd, const std::filesystem::path &path) noexcept
+auto remove_dirent(os::file_descriptor_ref dirfd, const std::filesystem::path &path) noexcept
   -> Result<void>
 {
     auto unlink_res = os::unlinkat(dirfd, path, at_flag::none);
@@ -534,7 +534,7 @@ auto remove_dirent(utils::file_descriptor_ref dirfd, const std::filesystem::path
     return unexpected{ final_err };
 }
 
-auto remove_all_in_dir(utils::file_descriptor_ref dirfd, const std::filesystem::path &name) noexcept
+auto remove_all_in_dir(os::file_descriptor_ref dirfd, const std::filesystem::path &name) noexcept
   -> Result<void>
 {
     if (name.native().find('/') != std::string::npos) {
@@ -638,7 +638,7 @@ auto Root::fd() const noexcept -> int
     return fd_.get();
 }
 
-auto Root::ref() const noexcept -> utils::file_descriptor_ref
+auto Root::ref() const noexcept -> os::file_descriptor_ref
 {
     return fd_.ref();
 }
@@ -646,7 +646,7 @@ auto Root::ref() const noexcept -> utils::file_descriptor_ref
 auto Root::open(const std::filesystem::path &rootfs) noexcept -> os::Result<Root>
 {
     auto fd_res =
-      os::openat(utils::file_descriptor_ref::cwd(),
+      os::openat(os::file_descriptor_ref::cwd(),
                  rootfs,
                  open_option{ open_flag::directory | open_flag::cloexec, access_mode::path });
     if (UNLIKELY(!fd_res)) {
@@ -663,7 +663,7 @@ auto Root::reopen() noexcept -> os::Result<void>
         return unexpected{ make_error_code(ESTALE) };
     }
 
-    auto fd_res = os::openat(utils::file_descriptor_ref::cwd(),
+    auto fd_res = os::openat(os::file_descriptor_ref::cwd(),
                              old_path,
                              open_option(open_flag::directory, access_mode::path),
                              std::filesystem::perms::none);

@@ -6,7 +6,7 @@
 
 #include "linyaps_box/log/backend.h"
 #include "linyaps_box/log/utils.h"
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 namespace linyaps_box::log {
 
@@ -27,7 +27,7 @@ public:
     auto log(fmt::memory_buffer &buf, const log_context &ctx) const noexcept -> void final;
 
 private:
-    utils::file_descriptor stderr_fd;
+    os::file_descriptor stderr_fd;
     output_format format_;
     bool color;
 };

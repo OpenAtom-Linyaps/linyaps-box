@@ -20,7 +20,7 @@ constexpr std::size_t default_buf_size = 8192;
 // minus whatever the descriptor has already consumed.  /proc files report
 // st_size 0 and fall through to default_buf_size, which is why the read loop
 // still has to grow.
-auto detect_file_size_hint(utils::file_descriptor_ref fd) noexcept -> std::size_t
+auto detect_file_size_hint(os::file_descriptor_ref fd) noexcept -> std::size_t
 {
     auto stat = os::fstat(fd);
     if (!stat) {
@@ -40,7 +40,7 @@ auto detect_file_size_hint(utils::file_descriptor_ref fd) noexcept -> std::size_
 
 } // namespace
 
-auto read_all(utils::file_descriptor_ref fd, std::size_t hint) noexcept -> os::Result<std::string>
+auto read_all(os::file_descriptor_ref fd, std::size_t hint) noexcept -> os::Result<std::string>
 {
     const auto size_hint = hint != 0 ? hint : detect_file_size_hint(fd);
 
@@ -94,7 +94,7 @@ auto read_all(const std::filesystem::path &path) noexcept -> os::Result<std::str
     return read_all(*fd, static_cast<std::size_t>(stat->st_size));
 }
 
-auto write_all(utils::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
+auto write_all(os::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
   -> os::Result<void>
 {
     while (!buf.empty()) {

@@ -26,7 +26,7 @@ public:
     auto operator=(channel_transport &&) noexcept -> channel_transport & = default;
     ~channel_transport() noexcept = default;
 
-    auto send(const msg::message &body, utils::span<const utils::file_descriptor_ref> fds = { })
+    auto send(const msg::message &body, utils::span<const os::file_descriptor_ref> fds = { })
       -> void;
 
     [[nodiscard]] auto recv() -> std::optional<msg::datagram>;
@@ -44,7 +44,7 @@ private:
     // Most callers should use the public send()
     // which serializes msg::message internally.
     auto send_bytes(utils::span<const std::byte> buffer,
-                    utils::span<const utils::file_descriptor_ref> fds) -> void;
+                    utils::span<const os::file_descriptor_ref> fds) -> void;
 };
 
 class parent_message_channel
@@ -102,7 +102,7 @@ public:
 
     auto send_stage(stage::type s) -> void;
     auto send_pid_report(pid_t pid) -> void;
-    auto send_console_fd(utils::file_descriptor_ref fd) -> void;
+    auto send_console_fd(os::file_descriptor_ref fd) -> void;
     auto expect_stage(stage::type expected) -> void;
     auto expect_proceed() -> void;
 

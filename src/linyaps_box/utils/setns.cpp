@@ -33,7 +33,7 @@ namespace {
 // kernel rejects with EINVAL (namespace type unsupported here) is downgraded
 // to a warning.  Shared by the create-time (join_namespaces_with_path) and
 // exec-time (join_container_namespaces) paths.
-void join_namespaces_in_order(std::vector<std::pair<ns::type, file_descriptor>> &ns_fds)
+void join_namespaces_in_order(std::vector<std::pair<ns::type, os::file_descriptor>> &ns_fds)
 {
     for (auto &[type, fd] : ns_fds) {
         if (type != ns::type::user) {
@@ -64,7 +64,7 @@ void join_namespaces_in_order(std::vector<std::pair<ns::type, file_descriptor>> 
 
 } // namespace
 
-auto open_namespace_fd(pid_t target_pid, ns::type ns_type) -> file_descriptor
+auto open_namespace_fd(pid_t target_pid, ns::type ns_type) -> os::file_descriptor
 {
     const auto path = std::filesystem::path{ "/proc" } / std::to_string(target_pid) / "ns"
       / specconv::to_proc_ns_name(ns_type);
@@ -72,7 +72,7 @@ auto open_namespace_fd(pid_t target_pid, ns::type ns_type) -> file_descriptor
       os::open(path, { os::sys::open_flag::cloexec, os::sys::access_mode::read_only }));
 }
 
-void setns(const file_descriptor &ns_fd, ns::type ns_type)
+void setns(const os::file_descriptor &ns_fd, ns::type ns_type)
 {
     // nstype is 0 for /proc/PID/ns/* file descriptors (kernel detects type from fd).
     // When PIDFD support is added, nstype will be derived from ns_type.
@@ -82,7 +82,7 @@ void setns(const file_descriptor &ns_fd, ns::type ns_type)
     }
 }
 
-void join_namespace(const file_descriptor &ns_fd, ns::type ns_type)
+void join_namespace(const os::file_descriptor &ns_fd, ns::type ns_type)
 {
     setns(ns_fd, ns_type);
 }
@@ -93,7 +93,7 @@ void join_container_namespaces(pid_t target_pid, const linux &linux_config)
         return;
     }
 
-    std::vector<std::pair<ns::type, file_descriptor>> ns_fds;
+    std::vector<std::pair<ns::type, os::file_descriptor>> ns_fds;
     ns_fds.reserve(linux_config.namespaces->size());
     for (const auto &ns : *linux_config.namespaces) {
         ns_fds.emplace_back(ns.type_, open_namespace_fd(target_pid, ns.type_));
@@ -102,7 +102,7 @@ void join_container_namespaces(pid_t target_pid, const linux &linux_config)
     join_namespaces_in_order(ns_fds);
 }
 
-auto verify_namespace_fd(const file_descriptor &fd, ns::type type) -> void
+auto verify_namespace_fd(const os::file_descriptor &fd, ns::type type) -> void
 {
     // A namespace fd resolves to a magic symlink "type:[id]" (e.g.
     // "pid:[4026531836]"); match the type prefix.
@@ -131,7 +131,7 @@ auto verify_namespace_fd(const file_descriptor &fd, ns::type type) -> void
 
 auto join_namespaces_with_path(const std::vector<ns> &namespaces) -> void
 {
-    std::vector<std::pair<ns::type, file_descriptor>> ns_fds;
+    std::vector<std::pair<ns::type, os::file_descriptor>> ns_fds;
     ns_fds.reserve(namespaces.size());
 
     for (const auto &ns : namespaces) {

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 #include <sys/ioctl.h>
 
@@ -17,7 +17,7 @@ namespace linyaps_box {
 class terminal_master
 {
 public:
-    explicit terminal_master(utils::file_descriptor master)
+    explicit terminal_master(os::file_descriptor master)
         : master_(std::move(master)) { };
 
     ~terminal_master() noexcept = default;
@@ -28,22 +28,22 @@ public:
     terminal_master(const terminal_master &) = delete;
     terminal_master &operator=(const terminal_master &) = delete;
 
-    [[nodiscard]] auto take() && -> utils::file_descriptor { return std::move(master_); }
+    [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(master_); }
 
-    [[nodiscard]] auto fd() const & noexcept -> const utils::file_descriptor & { return master_; }
+    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return master_; }
 
-    [[nodiscard]] auto fd() & noexcept -> utils::file_descriptor & { return master_; }
+    [[nodiscard]] auto fd() & noexcept -> os::file_descriptor & { return master_; }
 
     auto resize(struct winsize size) -> void;
 
 private:
-    utils::file_descriptor master_;
+    os::file_descriptor master_;
 };
 
 class terminal_slave
 {
 public:
-    explicit terminal_slave(utils::file_descriptor slave)
+    explicit terminal_slave(os::file_descriptor slave)
         : slave_(std::move(slave)) { };
 
     ~terminal_slave() noexcept;
@@ -60,14 +60,14 @@ public:
 
     auto get_size() -> struct winsize;
 
-    [[nodiscard]] auto take() && -> utils::file_descriptor { return std::move(slave_); }
+    [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(slave_); }
 
-    [[nodiscard]] auto fd() const & noexcept -> const utils::file_descriptor & { return slave_; }
+    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return slave_; }
 
     auto set_raw() -> void;
 
 private:
-    utils::file_descriptor slave_;
+    os::file_descriptor slave_;
     std::optional<struct termios> termios;
 };
 

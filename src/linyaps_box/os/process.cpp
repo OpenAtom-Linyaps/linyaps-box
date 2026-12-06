@@ -34,17 +34,17 @@ auto prctl(int option,
 
 } // namespace
 
-auto pidfd_open(pid_t pid) noexcept -> Result<utils::file_descriptor>
+auto pidfd_open(pid_t pid) noexcept -> Result<os::file_descriptor>
 {
     const auto fd = ::syscall(nr_pidfd_open, pid, 0);
     if (LIKELY(fd >= 0)) {
-        return utils::file_descriptor{ static_cast<int>(fd) };
+        return os::file_descriptor{ static_cast<int>(fd) };
     }
 
     return unexpected{ make_error_code(errno) };
 }
 
-auto pidfd_send_signal(utils::file_descriptor_ref pidfd, int signal) noexcept -> Result<void>
+auto pidfd_send_signal(os::file_descriptor_ref pidfd, int signal) noexcept -> Result<void>
 {
     const auto ret = ::syscall(nr_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U);
     if (LIKELY(ret == 0)) {
@@ -125,7 +125,7 @@ auto add_ambient_capability(long cap) noexcept -> Result<void>
     return prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_RAISE, cap).transform([](int) { });
 }
 
-auto set_control_terminal(utils::file_descriptor_ref fd) noexcept -> Result<void>
+auto set_control_terminal(os::file_descriptor_ref fd) noexcept -> Result<void>
 {
     return details::ioctl(fd, TIOCSCTTY, 0).transform([](int) { });
 }

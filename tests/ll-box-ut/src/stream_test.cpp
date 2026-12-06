@@ -4,10 +4,10 @@
 
 #include "gtest_compat.h" // IWYU pragma: keep
 #include "linyaps_box/io/stream.h"
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/result.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <array>
 #include <cerrno>
@@ -70,7 +70,7 @@ private:
     std::filesystem::path path_;
 };
 
-auto open_for_reading(const std::filesystem::path &path) -> os::Result<utils::file_descriptor>
+auto open_for_reading(const std::filesystem::path &path) -> os::Result<os::file_descriptor>
 {
     return os::open(path, { os::sys::open_flag::cloexec, os::sys::access_mode::read_only });
 }

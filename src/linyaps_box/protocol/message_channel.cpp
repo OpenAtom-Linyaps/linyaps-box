@@ -27,14 +27,14 @@ channel_transport::channel_transport(infra::unix_socket socket) noexcept
 }
 
 auto channel_transport::send(const msg::message &body,
-                             utils::span<const utils::file_descriptor_ref> fds) -> void
+                             utils::span<const os::file_descriptor_ref> fds) -> void
 {
     const auto buffer = msg::serialize(body);
     send_bytes(buffer, fds);
 }
 
 auto channel_transport::send_bytes(utils::span<const std::byte> buffer,
-                                   utils::span<const utils::file_descriptor_ref> fds) -> void
+                                   utils::span<const os::file_descriptor_ref> fds) -> void
 {
     if (UNLIKELY(fds.size() > linyaps_box::infra::kMaxScmFds)) {
         throw std::logic_error(fmt::format("message_channel: fds count {} exceeds maximum {}, "
@@ -231,9 +231,9 @@ auto child_message_channel::send_pid_report(pid_t pid) -> void
     transport.send(msg::pid_report{ pid });
 }
 
-auto child_message_channel::send_console_fd(utils::file_descriptor_ref fd) -> void
+auto child_message_channel::send_console_fd(os::file_descriptor_ref fd) -> void
 {
-    transport.send(msg::console_fd{ }, utils::span<const utils::file_descriptor_ref>{ &fd, 1 });
+    transport.send(msg::console_fd{ }, utils::span<const os::file_descriptor_ref>{ &fd, 1 });
 }
 
 auto child_message_channel::send_bytes(utils::span<const std::byte> buffer) -> void

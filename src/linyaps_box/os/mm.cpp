@@ -12,7 +12,7 @@ auto mmap(void *ptr,
           std::size_t length,
           utils::bitflags<sys::prot_flag> prots,
           utils::bitflags<sys::map_flag> maps,
-          utils::file_descriptor_ref fd,
+          os::file_descriptor_ref fd,
           off_t offset) noexcept -> Result<void *>
 {
     auto *ret = ::mmap(ptr, length, prots.to_raw(), static_cast<int>(maps.to_raw()), fd, offset);

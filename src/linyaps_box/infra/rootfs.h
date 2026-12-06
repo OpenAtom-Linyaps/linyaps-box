@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/result.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <filesystem>
 #include <variant>
@@ -65,28 +65,28 @@ public:
 
     [[nodiscard]] auto fd() const noexcept -> int;
 
-    [[nodiscard]] auto ref() const noexcept -> utils::file_descriptor_ref;
+    [[nodiscard]] auto ref() const noexcept -> os::file_descriptor_ref;
 
     [[nodiscard]] auto open(const std::filesystem::path &path,
                             os::sys::open_option opt,
                             std::filesystem::perms perm = os::default_file_perm) const noexcept
-      -> os::Result<utils::file_descriptor>;
+      -> os::Result<os::file_descriptor>;
 
     [[nodiscard]] auto
     create_directory(const std::filesystem::path &path,
                      std::filesystem::perms perm = os::default_dir_perm) const noexcept
-      -> os::Result<utils::file_descriptor>;
+      -> os::Result<os::file_descriptor>;
 
     [[nodiscard]] auto
     create_directories(const std::filesystem::path &path,
                        std::filesystem::perms perm = os::default_dir_perm) const noexcept
-      -> os::Result<utils::file_descriptor>;
+      -> os::Result<os::file_descriptor>;
 
     [[nodiscard]] auto
     create_file(const std::filesystem::path &path,
                 utils::bitflags<os::sys::open_flag> flags = os::sys::open_flag::none,
                 std::filesystem::perms perm = os::default_new_file_perm) const noexcept
-      -> os::Result<utils::file_descriptor>;
+      -> os::Result<os::file_descriptor>;
 
     // Unified creation for inode types that do not need an fd back
     // (symlink, hardlink, fifo, character/block device).
@@ -111,10 +111,10 @@ public:
       -> os::Result<std::filesystem::path>;
 
 private:
-    explicit Root(utils::file_descriptor fd) noexcept;
+    explicit Root(os::file_descriptor fd) noexcept;
     [[nodiscard]] auto remove_inode(const std::filesystem::path &path, bool is_dir) const noexcept
       -> os::Result<void>;
-    utils::file_descriptor fd_;
+    os::file_descriptor fd_;
 };
 
 } // namespace linyaps_box::infra

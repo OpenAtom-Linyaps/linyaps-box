@@ -1,10 +1,10 @@
-// SPDX-FileCopyrightText: 2025 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2025-2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #pragma once
 
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 #include <linyaps_box/cgroup.h>
 #include <linyaps_box/interface.h>
@@ -25,7 +25,7 @@ public:
 
     virtual auto create_cgroup(const cgroup_options &options) -> cgroup_status = 0;
 
-    virtual void precreate_cgroup(const cgroup_options &options, utils::file_descriptor &dirfd) = 0;
+    virtual void precreate_cgroup(const cgroup_options &options, os::file_descriptor &dirfd) = 0;
 
     virtual void destroy_cgroup(const cgroup_status &status) = 0;
 
