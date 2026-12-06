@@ -1,14 +1,14 @@
 name: Call License and README Check
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
-  pull-requests: write
   contents: read
+  pull-requests: read
 
 concurrency:
-  group: ${{ github.workflow }}-pull/${{ github.event.number }}
+  group: ${{ github.workflow }}-pull/${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
