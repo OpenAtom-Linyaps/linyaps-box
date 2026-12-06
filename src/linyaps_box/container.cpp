@@ -18,6 +18,7 @@
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/mount.h"
 #include "linyaps_box/os/process.h"
+#include "linyaps_box/os/signal.h"
 #include "linyaps_box/os/system.h"
 #include "linyaps_box/protocol/message_channel.h"
 #include "linyaps_box/protocol/sync_socket_forwarder.h"
@@ -30,7 +31,6 @@
 #include "linyaps_box/utils/enum_formatter.h" // IWYU pragma: keep
 #include "linyaps_box/utils/session.h"
 #include "linyaps_box/utils/setns.h"
-#include "linyaps_box/utils/signal.h"
 #include "utils/defer.h"
 
 #include <linux/magic.h>
@@ -1651,9 +1651,9 @@ int clone_fn(void *data) noexcept
 
         // unblock and reset all signals before we execute the target
         sigset_t set;
-        utils::sigfillset(set);
-        utils::sigprocmask(SIG_UNBLOCK, set, nullptr);
-        utils::reset_signals(set);
+        os::sigfillset(set);
+        os::sigprocmask(SIG_UNBLOCK, set, nullptr);
+        os::reset_signals(set);
 
         args.sync.send_stage(protocol::stage::type::exec_ready);
 
@@ -2294,9 +2294,9 @@ int container::run(run_container_options_t options)
 
         // block all signals so that we can't be interrupted
         sigset_t set;
-        utils::sigfillset(set);
+        os::sigfillset(set);
         sigdelset(&set, SIGUSR1); // for debug
-        utils::sigprocmask(SIG_BLOCK, set, nullptr);
+        os::sigprocmask(SIG_BLOCK, set, nullptr);
 
         umask(0);
 

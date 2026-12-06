@@ -7,8 +7,8 @@
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/process.h"
+#include "linyaps_box/os/signal.h"
 #include "linyaps_box/os/termios.h"
-#include "linyaps_box/utils/signal.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/std.h>
@@ -80,10 +80,10 @@ void handle_fd_error(const struct epoll_event &ev,
 auto container_monitor::enable_signal_forwarding() -> void
 {
     sigset_t set;
-    utils::sigfillset(set);
-    utils::sigprocmask(SIG_BLOCK, set, nullptr);
+    os::sigfillset(set);
+    os::sigprocmask(SIG_BLOCK, set, nullptr);
 
-    signal_fd = utils::create_signalfd(set);
+    signal_fd = os::create_signalfd(set);
 
     // Reap any children that exited before signalfd was installed.
     // Without this they'd become zombies — signalfd only delivers SIGCHLD
