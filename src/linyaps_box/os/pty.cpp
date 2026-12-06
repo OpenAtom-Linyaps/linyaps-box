@@ -8,7 +8,7 @@
 
 namespace linyaps_box::os {
 
-auto unlockpt(utils::file_descriptor_ref fd) noexcept -> Result<void>
+auto unlockpt(os::file_descriptor_ref fd) noexcept -> Result<void>
 {
     if (UNLIKELY(::unlockpt(fd) < 0)) {
         return unexpected{ make_error_code(errno) };
@@ -17,8 +17,7 @@ auto unlockpt(utils::file_descriptor_ref fd) noexcept -> Result<void>
     return { };
 }
 
-auto ptsname(utils::file_descriptor_ref fd, utils::span<char> buf) noexcept
-  -> Result<std::string_view>
+auto ptsname(os::file_descriptor_ref fd, utils::span<char> buf) noexcept -> Result<std::string_view>
 {
     const auto ret = ::ptsname_r(fd, buf.data(), buf.size());
     if (LIKELY(ret == 0)) {

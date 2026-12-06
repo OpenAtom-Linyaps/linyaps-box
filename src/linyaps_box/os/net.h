@@ -4,10 +4,10 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <memory>
 
@@ -256,10 +256,10 @@ public:
 
     template <typename Tag,
               typename Fd,
-              typename = std::enable_if_t<
-                std::is_same_v<Tag, sys::cmsg::rights>
-                && (std::is_same_v<std::decay_t<Fd>, int>
-                    || std::is_same_v<std::decay_t<Fd>, utils::file_descriptor_ref>)>>
+              typename =
+                std::enable_if_t<std::is_same_v<Tag, sys::cmsg::rights>
+                                 && (std::is_same_v<std::decay_t<Fd>, int>
+                                     || std::is_same_v<std::decay_t<Fd>, os::file_descriptor_ref>)>>
     [[nodiscard]] auto try_push_back(utils::span<const Fd> fds) noexcept -> bool
     {
         if (fds.empty()) {
@@ -272,10 +272,10 @@ public:
     }
 
     template <typename Tag, typename = std::enable_if_t<std::is_same_v<Tag, sys::cmsg::rights>>>
-    auto try_push_back(utils::file_descriptor &&) noexcept = delete;
+    auto try_push_back(os::file_descriptor &&) noexcept = delete;
 
     template <typename Tag, typename = std::enable_if_t<std::is_same_v<Tag, sys::cmsg::rights>>>
-    auto try_push_back(utils::span<utils::file_descriptor> &&) noexcept = delete;
+    auto try_push_back(utils::span<os::file_descriptor> &&) noexcept = delete;
 
     template <typename Tag>
     [[nodiscard]] auto try_push_bytes(utils::span<const std::byte> bytes) noexcept -> bool
@@ -473,7 +473,7 @@ public:
     // view; callers must wrap them (e.g. in file_descriptor) to take ownership.
     //
     // TODO: once file_descriptor is moved into the os layer (see the TODO in
-    // utils/file_describer.h), change the return type to
+    // os/file_describer.h), change the return type to
     // std::vector<file_descriptor> so the owning fds are produced directly and
     // callers no longer wrap the raw ints by hand.
     [[nodiscard]] auto rights() const noexcept -> std::vector<int>;
@@ -495,31 +495,31 @@ struct RecvMsg
     ancillary_buffer_view control;
 };
 
-auto send(utils::file_descriptor_ref fd,
+auto send(os::file_descriptor_ref fd,
           utils::span<const std::byte> buf,
           utils::bitflags<sys::send_flag> flags = sys::send_flag::none) noexcept
   -> Result<std::size_t>;
 
 // sendmsg/recvmsg deliberately take a single iovec rather than a span of them.
 // If that ever changes, add a span<io_slice> overload back rather than changing this one.
-auto sendmsg(utils::file_descriptor_ref fd,
+auto sendmsg(os::file_descriptor_ref fd,
              const io_slice &iov,
              const ancillary_buffer_writer &control,
              utils::bitflags<sys::send_flag> flags = sys::send_flag::none) noexcept
   -> Result<std::size_t>;
 
-auto recv(utils::file_descriptor_ref fd,
+auto recv(os::file_descriptor_ref fd,
           utils::span<std::byte> buf,
           utils::bitflags<sys::recv_flag> flags = sys::recv_flag::none) noexcept
   -> Result<std::size_t>;
 
-auto recvmsg(utils::file_descriptor_ref fd,
+auto recvmsg(os::file_descriptor_ref fd,
              const mutable_io_slice &iov,
              const ancillary_buffer &control,
              utils::bitflags<sys::recv_flag> flags = sys::recv_flag::none) noexcept
   -> Result<RecvMsg>;
 
-auto connect(utils::file_descriptor_ref fd, const endpoint &ep) noexcept -> Result<void>;
+auto connect(os::file_descriptor_ref fd, const endpoint &ep) noexcept -> Result<void>;
 
 // currently we don't need other protocols, so we only provide a 'int' type for protocol, and we
 // don't provide a wrapper class for it. If we need to support more protocols in the future, we can
@@ -527,12 +527,12 @@ auto connect(utils::file_descriptor_ref fd, const endpoint &ep) noexcept -> Resu
 auto socket(sys::address_family domain,
             sys::socket_type type,
             utils::bitflags<sys::socket_flag> flags = sys::socket_flag::none,
-            int protocol = 0) noexcept -> Result<utils::file_descriptor>;
+            int protocol = 0) noexcept -> Result<os::file_descriptor>;
 
 auto socketpair(sys::address_family domain,
                 sys::socket_type type,
                 utils::bitflags<sys::socket_flag> flags = sys::socket_flag::none,
                 int protocol = 0) noexcept
-  -> Result<std::pair<utils::file_descriptor, utils::file_descriptor>>;
+  -> Result<std::pair<os::file_descriptor, os::file_descriptor>>;
 
 } // namespace linyaps_box::os

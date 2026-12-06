@@ -17,7 +17,7 @@
 
 namespace linyaps_box::infra {
 
-unix_socket::unix_socket(utils::file_descriptor fd)
+unix_socket::unix_socket(os::file_descriptor fd)
     : fd_(std::move(fd))
 {
 }
@@ -43,7 +43,7 @@ auto unix_socket::recv(utils::span<std::byte> buf, utils::bitflags<os::sys::recv
     return os::recv(fd_.ref(), buf, flags);
 }
 
-auto unix_socket::send_fd(utils::file_descriptor_ref fd) const -> os::Result<void>
+auto unix_socket::send_fd(os::file_descriptor_ref fd) const -> os::Result<void>
 {
     LINYAPS_BOX_LOG_DEBUG("Send fd {} to socket {}", fd.get(), fd_.get());
     std::byte placeholder{ };
@@ -55,7 +55,7 @@ auto unix_socket::send_fd(utils::file_descriptor_ref fd) const -> os::Result<voi
     return { };
 }
 
-auto unix_socket::recv_fd() const -> utils::file_descriptor
+auto unix_socket::recv_fd() const -> os::file_descriptor
 {
     std::byte placeholder{ };
     auto result = recv_data_with_fds(utils::span(&placeholder, 1));
@@ -79,7 +79,7 @@ auto unix_socket::recv_fd() const -> utils::file_descriptor
 // TODO: after removing file_descriptor::auto_close, change this parameter to
 // span<const file_descriptor> (see unix_socket.h).
 auto unix_socket::send_data_with_fds(utils::span<const std::byte> data,
-                                     utils::span<const utils::file_descriptor_ref> fds) const
+                                     utils::span<const os::file_descriptor_ref> fds) const
   -> os::Result<std::size_t>
 {
     if (UNLIKELY(fds.size() > kMaxScmFds)) {
@@ -121,7 +121,7 @@ auto unix_socket::recv_data_with_fds(utils::span<std::byte> data) const -> os::R
 
     // take the raw fds from the control buffer and wrap them in file_descriptor to take ownership
     const auto raw_fds = result->control.rights();
-    std::vector<utils::file_descriptor> fds;
+    std::vector<os::file_descriptor> fds;
     fds.reserve(raw_fds.size());
     for (const auto raw_fd : raw_fds) {
         fds.emplace_back(raw_fd);

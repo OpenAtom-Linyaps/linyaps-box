@@ -129,7 +129,7 @@ auto close_range(unsigned int first,
     return unexpected{ ec };
 }
 
-auto read(utils::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept -> Result<std::size_t>
+auto read(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept -> Result<std::size_t>
 {
     while (true) {
         auto ret = ::read(fd, buf.data(), buf.size());
@@ -145,7 +145,7 @@ auto read(utils::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept ->
     }
 }
 
-auto write(utils::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
+auto write(os::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
   -> Result<std::size_t>
 {
     while (true) {

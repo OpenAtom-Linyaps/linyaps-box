@@ -6,13 +6,13 @@
 
 #include "linyaps_box/log/backend.h"
 #include "linyaps_box/log/utils.h"
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 namespace linyaps_box::log {
 
 struct file_spec
 {
-    utils::file_descriptor fd;
+    os::file_descriptor fd;
 };
 
 class file_sink final : public sink
@@ -27,7 +27,7 @@ public:
     auto log(fmt::memory_buffer &buf, const log_context &ctx) const noexcept -> void final;
 
 private:
-    utils::file_descriptor fd;
+    os::file_descriptor fd;
     output_format format_;
 };
 

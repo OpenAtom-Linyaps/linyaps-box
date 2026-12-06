@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -30,6 +30,6 @@ LINYAPS_REGISTER_ENUM_TABLE(pipe_flags,
 } // namespace sys
 
 [[nodiscard]] auto pipe2(utils::bitflags<sys::pipe_flags> flags) noexcept
-  -> Result<std::pair<utils::file_descriptor, utils::file_descriptor>>;
+  -> Result<std::pair<os::file_descriptor, os::file_descriptor>>;
 
 } // namespace linyaps_box::os

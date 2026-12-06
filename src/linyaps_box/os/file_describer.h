@@ -13,7 +13,7 @@
 
 // TODO: move this class to os
 
-namespace linyaps_box::utils {
+namespace linyaps_box::os {
 
 class file_descriptor_closed_exception : public std::runtime_error
 {
@@ -135,13 +135,13 @@ public:
 
     [[nodiscard]] auto nonblock() const -> bool;
 
-    [[nodiscard]] auto read_span(span<std::byte> ws) const -> IOResult;
+    [[nodiscard]] auto read_span(utils::span<std::byte> ws) const -> IOResult;
 
-    [[nodiscard]] auto write_span(span<const std::byte> rs) const -> IOResult;
+    [[nodiscard]] auto write_span(utils::span<const std::byte> rs) const -> IOResult;
 
-    [[nodiscard]] auto read_vecs(span<struct iovec> ws) const -> IOResult;
+    [[nodiscard]] auto read_vecs(utils::span<struct iovec> ws) const -> IOResult;
 
-    [[nodiscard]] auto write_vecs(span<const struct iovec> rs) const -> IOResult;
+    [[nodiscard]] auto write_vecs(utils::span<const struct iovec> rs) const -> IOResult;
 
     template <typename T>
     [[nodiscard]] auto read(T &out) const -> IOResult
@@ -171,7 +171,7 @@ public:
     [[nodiscard]] auto write(const T &in) const -> IOResult
     {
         static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable");
-        auto rs = span<const std::byte>(reinterpret_cast<const std::byte *>(&in), sizeof(T));
+        auto rs = utils::span<const std::byte>(reinterpret_cast<const std::byte *>(&in), sizeof(T));
 
         std::size_t total_bytes{ 0 };
         while (total_bytes < sizeof(T)) {
@@ -207,4 +207,4 @@ inline file_descriptor_ref::file_descriptor_ref(const file_descriptor &fd) noexc
 {
 }
 
-} // namespace linyaps_box::utils
+} // namespace linyaps_box::os

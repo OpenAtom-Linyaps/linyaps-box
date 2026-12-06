@@ -6,17 +6,17 @@
 
 namespace linyaps_box::utils {
 
-auto epoll_create1(int flags) -> file_descriptor
+auto epoll_create1(int flags) -> os::file_descriptor
 {
     auto ret = ::epoll_create1(flags);
     if (ret < 0) {
         throw std::system_error(errno, std::system_category(), "epoll_create1");
     }
 
-    return file_descriptor{ ret };
+    return os::file_descriptor{ ret };
 }
 
-auto epoll_wait(const file_descriptor &efd,
+auto epoll_wait(const os::file_descriptor &efd,
                 struct epoll_event *events,
                 std::size_t maxevents,
                 int timeout) -> unsigned int
@@ -35,9 +35,9 @@ auto epoll_wait(const file_descriptor &efd,
     }
 }
 
-auto epoll_ctl(const file_descriptor &efd,
+auto epoll_ctl(const os::file_descriptor &efd,
                epoll_operation op,
-               const file_descriptor &fd,
+               const os::file_descriptor &fd,
                struct epoll_event *event) -> void
 {
     auto ret = ::epoll_ctl(efd.get(), static_cast<int>(op), fd.get(), event);

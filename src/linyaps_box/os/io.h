@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
-#include "linyaps_box/utils/file_describer.h"
 #include "linyaps_box/utils/span.h"
 
 #include <cstdint>
@@ -130,10 +130,9 @@ close_range(unsigned int first,
             utils::bitflags<sys::close_range_flag> flags = sys::close_range_flag::none) noexcept
   -> Result<void>;
 
-auto read(utils::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
-  -> Result<std::size_t>;
+auto read(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept -> Result<std::size_t>;
 
-auto write(utils::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
+auto write(os::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcept
   -> Result<std::size_t>;
 
 } // namespace linyaps_box::os

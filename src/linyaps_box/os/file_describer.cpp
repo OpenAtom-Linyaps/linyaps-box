@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h"
@@ -19,24 +19,24 @@
 #include <fcntl.h>
 #include <sys/uio.h>
 
-linyaps_box::utils::file_descriptor_closed_exception::file_descriptor_closed_exception()
+linyaps_box::os::file_descriptor_closed_exception::file_descriptor_closed_exception()
     : std::runtime_error("file descriptor is closed")
 {
 }
 
-linyaps_box::utils::file_descriptor_closed_exception::~file_descriptor_closed_exception() noexcept =
+linyaps_box::os::file_descriptor_closed_exception::~file_descriptor_closed_exception() noexcept =
   default;
 
-linyaps_box::utils::file_descriptor_invalid_exception::file_descriptor_invalid_exception(
+linyaps_box::os::file_descriptor_invalid_exception::file_descriptor_invalid_exception(
   const std::string &message)
     : std::runtime_error(message)
 {
 }
 
-linyaps_box::utils::file_descriptor_invalid_exception::
-  ~file_descriptor_invalid_exception() noexcept = default;
+linyaps_box::os::file_descriptor_invalid_exception::~file_descriptor_invalid_exception() noexcept =
+  default;
 
-linyaps_box::utils::file_descriptor::file_descriptor(int fd, bool auto_close)
+linyaps_box::os::file_descriptor::file_descriptor(int fd, bool auto_close)
     : fd_(fd)
     , auto_close_(auto_close)
 {
@@ -45,7 +45,7 @@ linyaps_box::utils::file_descriptor::file_descriptor(int fd, bool auto_close)
     }
 }
 
-linyaps_box::utils::file_descriptor::~file_descriptor() noexcept
+linyaps_box::os::file_descriptor::~file_descriptor() noexcept
 {
     if (fd_ < 0 || !auto_close_) {
         return;
@@ -61,15 +61,15 @@ linyaps_box::utils::file_descriptor::~file_descriptor() noexcept
     }
 }
 
-linyaps_box::utils::file_descriptor::file_descriptor(file_descriptor &&other) noexcept
+linyaps_box::os::file_descriptor::file_descriptor(file_descriptor &&other) noexcept
     : fd_(other.fd_)
     , auto_close_(other.auto_close_)
 {
     other.fd_ = -1;
 }
 
-auto linyaps_box::utils::file_descriptor::operator=(file_descriptor &&other) noexcept
-  -> linyaps_box::utils::file_descriptor &
+auto linyaps_box::os::file_descriptor::operator=(file_descriptor &&other) noexcept
+  -> linyaps_box::os::file_descriptor &
 {
     if (this == &other) {
         return *this;
@@ -80,7 +80,7 @@ auto linyaps_box::utils::file_descriptor::operator=(file_descriptor &&other) noe
     return *this;
 }
 
-auto linyaps_box::utils::file_descriptor::release() & -> int
+auto linyaps_box::os::file_descriptor::release() & -> int
 {
     if (UNLIKELY(fd_ < 0)) {
         throw file_descriptor_invalid_exception("invalid fd");
@@ -91,7 +91,7 @@ auto linyaps_box::utils::file_descriptor::release() & -> int
     return tmp;
 }
 
-auto linyaps_box::utils::file_descriptor::close() & -> void
+auto linyaps_box::os::file_descriptor::close() & -> void
 {
     if (UNLIKELY(fd_ < 0)) {
         throw file_descriptor_invalid_exception("double close or invalid fd");
@@ -105,17 +105,17 @@ auto linyaps_box::utils::file_descriptor::close() & -> void
     fd_ = -1;
 }
 
-auto linyaps_box::utils::file_descriptor::get() const & noexcept -> int
+auto linyaps_box::os::file_descriptor::get() const & noexcept -> int
 {
     return fd_;
 }
 
-auto linyaps_box::utils::file_descriptor::get() && -> int
+auto linyaps_box::os::file_descriptor::get() && -> int
 {
     return std::exchange(fd_, -1);
 }
 
-auto linyaps_box::utils::file_descriptor::duplicate() const -> linyaps_box::utils::file_descriptor
+auto linyaps_box::os::file_descriptor::duplicate() const -> linyaps_box::os::file_descriptor
 {
     if (UNLIKELY(fd_ < 0)) {
         throw file_descriptor_invalid_exception("invalid fd");
@@ -128,7 +128,7 @@ auto linyaps_box::utils::file_descriptor::duplicate() const -> linyaps_box::util
     return os::throw_if_error(os::fcntl_dupfd_cloexec(ref(), 0));
 }
 
-auto linyaps_box::utils::file_descriptor::duplicate_to(int target, int flags) const -> void
+auto linyaps_box::os::file_descriptor::duplicate_to(int target, int flags) const -> void
 {
     if (UNLIKELY(fd_ == AT_FDCWD)) {
         throw file_descriptor_invalid_exception("cannot duplicate AT_FDCWD");
@@ -148,8 +148,8 @@ auto linyaps_box::utils::file_descriptor::duplicate_to(int target, int flags) co
     }
 }
 
-auto linyaps_box::utils::file_descriptor::operator<<(const std::byte &byte)
-  -> linyaps_box::utils::file_descriptor &
+auto linyaps_box::os::file_descriptor::operator<<(const std::byte &byte)
+  -> linyaps_box::os::file_descriptor &
 {
     if (UNLIKELY(nonblock())) {
         throw std::logic_error("cannot write to non-blocking fd using operator<<");
@@ -169,8 +169,8 @@ auto linyaps_box::utils::file_descriptor::operator<<(const std::byte &byte)
     }
 }
 
-auto linyaps_box::utils::file_descriptor::operator>>(std::byte &byte)
-  -> linyaps_box::utils::file_descriptor &
+auto linyaps_box::os::file_descriptor::operator>>(std::byte &byte)
+  -> linyaps_box::os::file_descriptor &
 {
     if (UNLIKELY(nonblock())) {
         throw std::logic_error("cannot read from non-blocking fd using operator>>");
@@ -190,18 +190,18 @@ auto linyaps_box::utils::file_descriptor::operator>>(std::byte &byte)
     }
 }
 
-auto linyaps_box::utils::file_descriptor_ref::cwd() -> file_descriptor_ref
+auto linyaps_box::os::file_descriptor_ref::cwd() -> file_descriptor_ref
 {
     return file_descriptor_ref{ AT_FDCWD };
 }
 
-auto linyaps_box::utils::file_descriptor::nonblock() const -> bool
+auto linyaps_box::os::file_descriptor::nonblock() const -> bool
 {
     auto flags = this->flags();
     return (flags & O_NONBLOCK) != 0;
 }
 
-auto linyaps_box::utils::file_descriptor::set_nonblock(bool nonblock) const & -> void
+auto linyaps_box::os::file_descriptor::set_nonblock(bool nonblock) const & -> void
 {
     LINYAPS_BOX_LOG_DEBUG("set fd {} to nonblock: {}", fd_, nonblock);
 
@@ -210,7 +210,7 @@ auto linyaps_box::utils::file_descriptor::set_nonblock(bool nonblock) const & ->
     os::throw_if_error(os::fcntl_setfl(ref(), static_cast<os::sys::open_flag>(new_flags)));
 }
 
-auto linyaps_box::utils::file_descriptor::flags() const -> unsigned int
+auto linyaps_box::os::file_descriptor::flags() const -> unsigned int
 {
     auto res = os::fcntl_getfl(ref());
     if (UNLIKELY(!res)) {
@@ -220,20 +220,20 @@ auto linyaps_box::utils::file_descriptor::flags() const -> unsigned int
     return res->flags().to_raw();
 }
 
-auto linyaps_box::utils::file_descriptor::set_flags(unsigned int flags) const & -> void
+auto linyaps_box::os::file_descriptor::set_flags(unsigned int flags) const & -> void
 {
     LINYAPS_BOX_LOG_DEBUG("set fd {} flags to {:x}", fd_, flags);
 
     os::throw_if_error(os::fcntl_setfl(ref(), static_cast<os::sys::open_flag>(flags)));
 }
 
-auto linyaps_box::utils::file_descriptor::type() const -> std::filesystem::file_type
+auto linyaps_box::os::file_descriptor::type() const -> std::filesystem::file_type
 {
     auto stat = os::throw_if_error(os::fstat(ref()));
     return linyaps_box::os::to_fs_file_type(stat.st_mode);
 }
 
-auto linyaps_box::utils::file_descriptor::read_span(span<std::byte> ws) const -> IOResult
+auto linyaps_box::os::file_descriptor::read_span(utils::span<std::byte> ws) const -> IOResult
 {
     if (ws.empty()) {
         return { IOStatus::Success, 0 };
@@ -270,7 +270,7 @@ auto linyaps_box::utils::file_descriptor::read_span(span<std::byte> ws) const ->
     }
 }
 
-auto linyaps_box::utils::file_descriptor::write_span(span<const std::byte> rs) const -> IOResult
+auto linyaps_box::os::file_descriptor::write_span(utils::span<const std::byte> rs) const -> IOResult
 {
     if (rs.empty()) {
         return { IOStatus::Success, 0 };
@@ -311,7 +311,7 @@ auto linyaps_box::utils::file_descriptor::write_span(span<const std::byte> rs) c
     return { IOStatus::Success, bytes_written };
 }
 
-auto linyaps_box::utils::file_descriptor::read_vecs(span<struct iovec> ws) const -> IOResult
+auto linyaps_box::os::file_descriptor::read_vecs(utils::span<struct iovec> ws) const -> IOResult
 {
     if (ws.empty()) {
         return { IOStatus::Success, 0 };
@@ -352,7 +352,8 @@ auto linyaps_box::utils::file_descriptor::read_vecs(span<struct iovec> ws) const
     }
 }
 
-auto linyaps_box::utils::file_descriptor::write_vecs(span<const struct iovec> rs) const -> IOResult
+auto linyaps_box::os::file_descriptor::write_vecs(utils::span<const struct iovec> rs) const
+  -> IOResult
 {
     if (rs.empty()) {
         return { IOStatus::Success, 0 };
@@ -438,7 +439,7 @@ auto linyaps_box::utils::file_descriptor::write_vecs(span<const struct iovec> rs
     return { IOStatus::Success, total_bytes_written };
 }
 
-auto linyaps_box::utils::file_descriptor_ref::proc_path() const -> std::filesystem::path
+auto linyaps_box::os::file_descriptor_ref::proc_path() const -> std::filesystem::path
 {
     if (LIKELY(fd_ >= 0)) {
         return fmt::format("/proc/self/fd/{}", fd_);
@@ -451,10 +452,10 @@ auto linyaps_box::utils::file_descriptor_ref::proc_path() const -> std::filesyst
     throw file_descriptor_invalid_exception("invalid fd");
 }
 
-auto linyaps_box::utils::file_descriptor_ref::current_path() const -> std::filesystem::path
+auto linyaps_box::os::file_descriptor_ref::current_path() const -> std::filesystem::path
 {
     auto p_path = proc_path();
-    auto ret = os::readlinkat(utils::file_descriptor_ref::cwd(), p_path);
+    auto ret = os::readlinkat(os::file_descriptor_ref::cwd(), p_path);
 
     if (UNLIKELY(!ret)) {
         throw std::system_error(ret.error(), fmt::format("failed to read symlink {}", p_path));
@@ -463,7 +464,7 @@ auto linyaps_box::utils::file_descriptor_ref::current_path() const -> std::files
     return std::move(ret).value();
 }
 
-bool linyaps_box::utils::file_descriptor_ref::is_valid() const noexcept
+bool linyaps_box::os::file_descriptor_ref::is_valid() const noexcept
 {
     return fd_ >= 0 || fd_ == AT_FDCWD;
 }

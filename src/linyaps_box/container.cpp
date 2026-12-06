@@ -13,6 +13,7 @@
 #include "linyaps_box/infra/unix_socket.h"
 #include "linyaps_box/log/logger.h"
 #include "linyaps_box/log/macro.h"
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/mount.h"
@@ -27,7 +28,6 @@
 #include "linyaps_box/terminal.h"
 #include "linyaps_box/utils/cgroups.h"
 #include "linyaps_box/utils/enum_formatter.h" // IWYU pragma: keep
-#include "linyaps_box/utils/file_describer.h"
 #include "linyaps_box/utils/session.h"
 #include "linyaps_box/utils/setns.h"
 #include "linyaps_box/utils/signal.h"
@@ -72,7 +72,7 @@ namespace stage = protocol::stage;
 [[maybe_unused]] auto get_pid_namespace() -> std::string
 {
     const auto result =
-      os::throw_if_error(os::readlinkat(utils::file_descriptor_ref::cwd(), "/proc/self/ns/pid"));
+      os::throw_if_error(os::readlinkat(os::file_descriptor_ref::cwd(), "/proc/self/ns/pid"));
     const std::string_view pid_ns = result;
 
     constexpr std::string_view prefix = "pid:[";
@@ -350,7 +350,7 @@ void syscall_mount(const char *_special_file,
 
 struct remount_t
 {
-    utils::file_descriptor destination_fd;
+    os::file_descriptor destination_fd;
     unsigned long flags{ };
     std::string data;
 };
@@ -417,9 +417,9 @@ auto do_remount(const remount_t &mount) -> void
     throw std::runtime_error("remount failed after all fallbacks");
 }
 
-[[nodiscard]] utils::file_descriptor ensure_mount_destination(const infra::Root &root,
-                                                              const config::mount &mount,
-                                                              bool isDir = false)
+[[nodiscard]] os::file_descriptor ensure_mount_destination(const infra::Root &root,
+                                                           const config::mount &mount,
+                                                           bool isDir = false)
 {
     LINYAPS_BOX_LOG_DEBUG("Opening {} {} under {}",
                           (isDir ? "directory " : "file "),
@@ -469,7 +469,7 @@ auto do_remount(const remount_t &mount) -> void
     return std::move(*ret);
 }
 
-auto do_propagation_mount(const utils::file_descriptor &destination, unsigned long flags) -> void
+auto do_propagation_mount(const os::file_descriptor &destination, unsigned long flags) -> void
 {
     LINYAPS_BOX_LOG_DEBUG("mount propagation flags");
 
@@ -489,8 +489,7 @@ auto do_propagation_mount(const utils::file_descriptor &destination, unsigned lo
     syscall_mount(nullptr, dest_path.c_str(), nullptr, flags, nullptr);
 }
 
-[[nodiscard]] utils::file_descriptor do_bind_mount(const infra::Root &root,
-                                                   const config::mount &mount)
+[[nodiscard]] os::file_descriptor do_bind_mount(const infra::Root &root, const config::mount &mount)
 {
     if (UNLIKELY(!mount.source)) {
         throw std::invalid_argument("bind mount requires source");
@@ -578,7 +577,7 @@ auto do_propagation_mount(const utils::file_descriptor &destination, unsigned lo
         is_sys_rbind = true;
     }
 
-    utils::file_descriptor destination_fd;
+    os::file_descriptor destination_fd;
     if (mount_flags.contains(os::sys::mount_flag::bind)) {
         destination_fd = do_bind_mount(root, mount);
 
@@ -767,7 +766,7 @@ public:
             // change the propagation type of rootfs mountpoint to configured type
             // otherwise bind mount will inherit the propagation type of rootfs mountpoint
             do_propagation_mount(os::throw_if_error(os::openat(
-                                   utils::file_descriptor_ref::cwd(),
+                                   os::file_descriptor_ref::cwd(),
                                    "/",
                                    { os::sys::open_flag::directory | os::sys::open_flag::cloexec,
                                      os::sys::access_mode::path })),
@@ -840,7 +839,7 @@ public:
             }
 
             const auto target = os::throw_if_error(
-              os::readlinkat(utils::file_descriptor_ref::cwd(), mount.source.value()));
+              os::readlinkat(os::file_descriptor_ref::cwd(), mount.source.value()));
             if (mount.destination.has_parent_path()) {
                 os::throw_if_error(root.create_directories(mount.destination.parent_path()));
             }
@@ -2380,8 +2379,8 @@ int container::run(run_container_options_t options)
         // Now we wait for the container process to exit
         monitor->enable_signal_forwarding();
 
-        auto in = utils::file_descriptor{ STDIN_FILENO, false };
-        auto out = utils::file_descriptor{ STDOUT_FILENO, false };
+        auto in = os::file_descriptor{ STDIN_FILENO, false };
+        auto out = os::file_descriptor{ STDOUT_FILENO, false };
 
         bool changed{ false };
         auto in_flags = in.flags();
@@ -2437,7 +2436,7 @@ int container::run(run_container_options_t options)
     return container_process_exit_code;
 }
 
-void container::cgroup_preenter(const cgroup_options &options, utils::file_descriptor &dirfd)
+void container::cgroup_preenter(const cgroup_options &options, os::file_descriptor &dirfd)
 {
     const auto type = utils::get_cgroup_type();
     if (type != utils::cgroup_t::unified) {

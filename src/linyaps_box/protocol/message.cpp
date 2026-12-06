@@ -77,7 +77,7 @@ auto read_string(utils::span<const std::byte> data, std::size_t &offset) -> std:
 
 } // namespace
 
-auto datagram::take_fds() -> std::vector<utils::file_descriptor>
+auto datagram::take_fds() -> std::vector<os::file_descriptor>
 {
     if (UNLIKELY(fds.empty())) {
         throw std::runtime_error("expected fd but none received");

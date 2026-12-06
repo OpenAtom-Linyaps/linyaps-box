@@ -19,7 +19,7 @@ Forwarder::Forwarder(Epoll &poller, std::size_t buffer_size)
 {
 }
 
-auto Forwarder::set_src(const utils::file_descriptor &src) -> void
+auto Forwarder::set_src(const os::file_descriptor &src) -> void
 {
     src_.fd = &src;
     const auto ev = EPOLLIN | EPOLLET;
@@ -29,7 +29,7 @@ auto Forwarder::set_src(const utils::file_descriptor &src) -> void
     LINYAPS_BOX_LOG_DEBUG("Forwarder: Source fd: {}, pollable: {}", src_.fd->get(), src_.pollable);
 }
 
-auto Forwarder::set_dst(const utils::file_descriptor &dst) -> void
+auto Forwarder::set_dst(const os::file_descriptor &dst) -> void
 {
     dst_.fd = &dst;
     const uint32_t ev = EPOLLOUT | EPOLLET;
@@ -79,11 +79,11 @@ auto Forwarder::pull(std::size_t &bytes_quota) -> bool
         const utils::span<std::byte> span(ptr, rb->free_space());
 
         auto [status, bytes_read] = src_.fd->read_span(span);
-        if (status == utils::IOStatus::TryAgain) {
+        if (status == os::IOStatus::TryAgain) {
             return true;
         }
 
-        if (status != utils::IOStatus::Success) {
+        if (status != os::IOStatus::Success) {
             mark_src_eof();
             break;
         }
@@ -115,11 +115,11 @@ auto Forwarder::push(std::size_t &bytes_quota) -> bool
         const utils::span<const std::byte> span(ptr, rb->size());
 
         auto [status, bytes_written] = dst_.fd->write_span(span);
-        if (status == utils::IOStatus::TryAgain) {
+        if (status == os::IOStatus::TryAgain) {
             return true;
         }
 
-        if (status != utils::IOStatus::Success) {
+        if (status != os::IOStatus::Success) {
             mark_dst_failed();
             rb->clear();
             return true;

@@ -16,7 +16,7 @@ public:
     auto create_cgroup([[maybe_unused]] const cgroup_options &options) -> cgroup_status override;
 
     void precreate_cgroup([[maybe_unused]] const cgroup_options &options,
-                          [[maybe_unused]] utils::file_descriptor &dirfd) override;
+                          [[maybe_unused]] os::file_descriptor &dirfd) override;
 
     void destroy_cgroup([[maybe_unused]] const cgroup_status &status) override;
 };

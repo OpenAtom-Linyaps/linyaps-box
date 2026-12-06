@@ -67,7 +67,7 @@ auto reset_signals(const sigset_t &set) -> void
     }
 }
 
-auto create_signalfd(const sigset_t &set, bool nonblock) -> file_descriptor
+auto create_signalfd(const sigset_t &set, bool nonblock) -> os::file_descriptor
 {
     unsigned flags = SFD_CLOEXEC;
     if (nonblock) {
@@ -79,7 +79,7 @@ auto create_signalfd(const sigset_t &set, bool nonblock) -> file_descriptor
         throw std::system_error(errno, std::system_category(), "signalfd");
     }
 
-    return file_descriptor(ret);
+    return os::file_descriptor(ret);
 }
 
 } // namespace linyaps_box::utils

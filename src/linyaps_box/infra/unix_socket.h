@@ -4,8 +4,8 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/net.h"
-#include "linyaps_box/utils/file_describer.h"
 
 #include <filesystem>
 #include <vector>
@@ -16,7 +16,7 @@ inline constexpr std::size_t kMaxScmFds = 16;
 
 struct recv_result
 {
-    std::vector<utils::file_descriptor> fds;
+    std::vector<os::file_descriptor> fds;
     std::size_t bytes;
 };
 
@@ -37,7 +37,7 @@ public:
 
     auto close() & -> void { fd_.close(); }
 
-    [[nodiscard]] auto fd() const & noexcept -> const utils::file_descriptor & { return fd_; }
+    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return fd_; }
 
     [[nodiscard]] auto fd() const && = delete;
 
@@ -48,16 +48,16 @@ public:
          utils::bitflags<os::sys::recv_flag> flags = os::sys::recv_flag::none) const
       -> os::Result<std::size_t>;
 
-    [[nodiscard]] auto send_fd(utils::file_descriptor_ref fd) const -> os::Result<void>;
+    [[nodiscard]] auto send_fd(os::file_descriptor_ref fd) const -> os::Result<void>;
 
-    [[nodiscard]] auto recv_fd() const -> utils::file_descriptor;
+    [[nodiscard]] auto recv_fd() const -> os::file_descriptor;
 
     // TODO: after removing file_descriptor::auto_close, file_descriptor will
     // have the same layout as int; change this parameter to
     // span<const file_descriptor> so senders pass owning fds directly without
     // file_descriptor_ref.
     [[nodiscard]] auto send_data_with_fds(utils::span<const std::byte> data,
-                                          utils::span<const utils::file_descriptor_ref> fds) const
+                                          utils::span<const os::file_descriptor_ref> fds) const
       -> os::Result<std::size_t>;
 
     [[nodiscard]] auto recv_data_with_fds(utils::span<std::byte> data) const
@@ -67,9 +67,9 @@ public:
       -> std::pair<unix_socket, unix_socket>;
 
 private:
-    explicit unix_socket(utils::file_descriptor fd);
+    explicit unix_socket(os::file_descriptor fd);
 
-    utils::file_descriptor fd_;
+    os::file_descriptor fd_;
 };
 
 } // namespace linyaps_box::infra

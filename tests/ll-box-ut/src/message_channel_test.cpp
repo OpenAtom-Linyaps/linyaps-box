@@ -361,9 +361,9 @@ TEST_F(ChannelTest, TakeFdFromIncoming)
                                                                os::sys::socket_flag::cloexec);
     const auto b_fd = b.release();
 
-    std::vector<linyaps_box::utils::file_descriptor> fds;
+    std::vector<linyaps_box::os::file_descriptor> fds;
     fds.emplace_back(b_fd, true);
-    const linyaps_box::utils::file_descriptor_ref ref{ fds.front() };
+    const linyaps_box::os::file_descriptor_ref ref{ fds.front() };
     child->send_console_fd(ref);
 
     auto inc = parent->drain_logs();
@@ -440,7 +440,7 @@ TEST(MessageChannel, FdsExceedLimitThrows)
 {
     auto [t1, t2] = make_transport_pair();
 
-    std::vector<linyaps_box::utils::file_descriptor> fds;
+    std::vector<linyaps_box::os::file_descriptor> fds;
     for (int i = 0; i < 17; ++i) {
         auto fd = os::open("/dev/null",
                            { linyaps_box::os::sys::open_flag::cloexec,
@@ -449,7 +449,7 @@ TEST(MessageChannel, FdsExceedLimitThrows)
         fds.emplace_back(std::move(*fd));
     }
 
-    std::vector<linyaps_box::utils::file_descriptor_ref> refs;
+    std::vector<linyaps_box::os::file_descriptor_ref> refs;
     refs.reserve(fds.size());
     for (const auto &fd : fds) {
         refs.emplace_back(fd.ref());
@@ -465,9 +465,9 @@ TEST_F(ChannelTest, SendRecvConsoleFd)
                                                                os::sys::socket_flag::cloexec);
     const auto b_fd = b.release();
 
-    std::vector<linyaps_box::utils::file_descriptor> fds;
+    std::vector<linyaps_box::os::file_descriptor> fds;
     fds.emplace_back(b_fd, true);
-    const linyaps_box::utils::file_descriptor_ref ref{ fds.front() };
+    const linyaps_box::os::file_descriptor_ref ref{ fds.front() };
     child->send_console_fd(ref);
 
     const auto inc = parent->drain_logs();
@@ -486,7 +486,7 @@ TEST(MessageChannel, MaxFdsTransfer)
 {
     auto [t1, t2] = make_transport_pair();
 
-    std::vector<linyaps_box::utils::file_descriptor> fds;
+    std::vector<linyaps_box::os::file_descriptor> fds;
     for (int i = 0; i < 16; ++i) {
         auto fd = os::open("/dev/null",
                            { linyaps_box::os::sys::open_flag::cloexec,
@@ -495,7 +495,7 @@ TEST(MessageChannel, MaxFdsTransfer)
         fds.emplace_back(std::move(*fd));
     }
 
-    std::vector<linyaps_box::utils::file_descriptor_ref> refs;
+    std::vector<linyaps_box::os::file_descriptor_ref> refs;
     refs.reserve(fds.size());
     for (const auto &fd : fds) {
         refs.emplace_back(fd.ref());

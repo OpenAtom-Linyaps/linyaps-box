@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
-#include "linyaps_box/utils/file_describer.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
@@ -323,112 +323,112 @@ LINYAPS_REGISTER_ENUM_TABLE(statx_flag,
 [[nodiscard]] auto open(const std::filesystem::path &path,
                         sys::open_option opt,
                         std::filesystem::perms perm = default_file_perm) noexcept
-  -> Result<utils::file_descriptor>;
+  -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto openat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto openat(os::file_descriptor_ref dirfd,
                           const std::filesystem::path &path,
                           sys::open_option opt,
                           std::filesystem::perms perm = default_file_perm) noexcept
-  -> Result<utils::file_descriptor>;
+  -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto openat2(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto openat2(os::file_descriptor_ref dirfd,
                            const std::filesystem::path &path,
-                           const sys::open_how &how) noexcept -> Result<utils::file_descriptor>;
+                           const sys::open_how &how) noexcept -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto unlinkat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto unlinkat(os::file_descriptor_ref dirfd,
                             const std::filesystem::path &path,
                             utils::bitflags<sys::at_flag> flags = sys::at_flag::none) noexcept
   -> Result<void>;
 
-[[nodiscard]] auto mkdirat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto mkdirat(os::file_descriptor_ref dirfd,
                            const std::filesystem::path &path,
                            std::filesystem::perms perm = default_dir_perm) noexcept -> Result<void>;
 
 [[nodiscard]] auto symlinkat(const std::filesystem::path &target,
-                             utils::file_descriptor_ref dirfd,
+                             os::file_descriptor_ref dirfd,
                              const std::filesystem::path &linkpath) noexcept -> Result<void>;
 
 [[nodiscard]] auto renameat2(
-  utils::file_descriptor_ref olddirfd,
+  os::file_descriptor_ref olddirfd,
   const std::filesystem::path &oldpath,
-  utils::file_descriptor_ref newdirfd,
+  os::file_descriptor_ref newdirfd,
   const std::filesystem::path &newpath,
   utils::bitflags<sys::rename_flag> flags = sys::rename_flag::none) noexcept -> Result<void>;
 
-[[nodiscard]] auto fstat(utils::file_descriptor_ref fd) noexcept -> Result<struct stat>;
+[[nodiscard]] auto fstat(os::file_descriptor_ref fd) noexcept -> Result<struct stat>;
 
-[[nodiscard]] auto fstatat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto fstatat(os::file_descriptor_ref dirfd,
                            const std::filesystem::path &path,
                            utils::bitflags<sys::at_flag> flags = sys::at_flag::none) noexcept
   -> Result<struct stat>;
 
-[[nodiscard]] auto readlinkat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto readlinkat(os::file_descriptor_ref dirfd,
                               const std::filesystem::path &path,
                               std::size_t hint = 0) noexcept -> Result<std::string>;
 
-[[nodiscard]] auto mknodat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto mknodat(os::file_descriptor_ref dirfd,
                            const std::filesystem::path &path,
                            std::filesystem::file_type type,
                            std::filesystem::perms perm,
                            dev_t dev) noexcept -> Result<void>;
 
-[[nodiscard]] auto linkat(utils::file_descriptor_ref olddirfd,
+[[nodiscard]] auto linkat(os::file_descriptor_ref olddirfd,
                           const std::filesystem::path &oldpath,
-                          utils::file_descriptor_ref newdirfd,
+                          os::file_descriptor_ref newdirfd,
                           const std::filesystem::path &newpath,
                           utils::bitflags<sys::at_flag> flags = sys::at_flag::none) noexcept
   -> Result<void>;
 
-[[nodiscard]] auto fcntl_dupfd(utils::file_descriptor_ref fd, int newfd) noexcept
-  -> Result<utils::file_descriptor>;
+[[nodiscard]] auto fcntl_dupfd(os::file_descriptor_ref fd, int newfd) noexcept
+  -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto fcntl_dupfd_cloexec(utils::file_descriptor_ref fd, int newfd) noexcept
-  -> Result<utils::file_descriptor>;
+[[nodiscard]] auto fcntl_dupfd_cloexec(os::file_descriptor_ref fd, int newfd) noexcept
+  -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto fcntl_setfl(utils::file_descriptor_ref fd,
+[[nodiscard]] auto fcntl_setfl(os::file_descriptor_ref fd,
                                utils::bitflags<sys::open_flag> flag) noexcept -> Result<void>;
 
-[[nodiscard]] auto fcntl_getfl(utils::file_descriptor_ref fd) noexcept -> Result<sys::open_option>;
+[[nodiscard]] auto fcntl_getfl(os::file_descriptor_ref fd) noexcept -> Result<sys::open_option>;
 
-[[nodiscard]] auto fcntl_setfd(utils::file_descriptor_ref fd,
+[[nodiscard]] auto fcntl_setfd(os::file_descriptor_ref fd,
                                utils::bitflags<sys::fd_flag> flag) noexcept -> Result<void>;
 
-[[nodiscard]] auto fcntl_getfd(utils::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>;
+[[nodiscard]] auto fcntl_getfd(os::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>;
 
-[[nodiscard]] auto getdents64(utils::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
+[[nodiscard]] auto getdents64(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
   -> Result<std::size_t>;
 
-[[nodiscard]] auto fstatfs(utils::file_descriptor_ref fd) noexcept -> Result<struct statfs>;
+[[nodiscard]] auto fstatfs(os::file_descriptor_ref fd) noexcept -> Result<struct statfs>;
 
-[[nodiscard]] auto statx(utils::file_descriptor_ref fd,
+[[nodiscard]] auto statx(os::file_descriptor_ref fd,
                          const std::filesystem::path &path,
                          utils::bitflags<sys::at_flag> flags,
                          utils::bitflags<sys::statx_flag> mask) noexcept -> Result<struct statx>;
 
-[[nodiscard]] auto fchmod(utils::file_descriptor_ref fd, std::filesystem::perms perm) noexcept
+[[nodiscard]] auto fchmod(os::file_descriptor_ref fd, std::filesystem::perms perm) noexcept
   -> Result<void>;
 
-[[nodiscard]] auto fchmodat(utils::file_descriptor_ref dirfd,
+[[nodiscard]] auto fchmodat(os::file_descriptor_ref dirfd,
                             const std::filesystem::path &path,
                             std::filesystem::perms perm,
                             utils::bitflags<sys::at_flag> flags = sys::at_flag::none) noexcept
   -> Result<void>;
 
-[[nodiscard]] auto fchown(utils::file_descriptor_ref fd, uid_t owner, gid_t group) noexcept
+[[nodiscard]] auto fchown(os::file_descriptor_ref fd, uid_t owner, gid_t group) noexcept
   -> Result<void>;
 
 [[nodiscard]] auto fchownat(
-  utils::file_descriptor_ref dirfd,
+  os::file_descriptor_ref dirfd,
   const std::filesystem::path &path,
   uid_t owner,
   gid_t group,
   utils::bitflags<sys::at_flag> flags = sys::at_flag::symlink_nofollow) noexcept -> Result<void>;
 
-[[nodiscard]] auto ftruncate(utils::file_descriptor_ref fd, off_t length) noexcept -> Result<void>;
+[[nodiscard]] auto ftruncate(os::file_descriptor_ref fd, off_t length) noexcept -> Result<void>;
 
 [[nodiscard]] auto memfd_create(const std::string &name,
                                 utils::bitflags<sys::memfd_flag> flags) noexcept
-  -> Result<utils::file_descriptor>;
+  -> Result<os::file_descriptor>;
 
 auto to_fs_file_type(mode_t val) noexcept -> std::filesystem::file_type;
 
@@ -468,7 +468,7 @@ private:
 class directory
 {
 public:
-    directory(utils::file_descriptor_ref fd, utils::span<std::byte> buffer) noexcept
+    directory(os::file_descriptor_ref fd, utils::span<std::byte> buffer) noexcept
         : buffer_(buffer)
         , fd_(fd)
     {
@@ -480,7 +480,7 @@ public:
     auto operator=(directory &&) noexcept -> directory & = default;
     ~directory() noexcept = default;
 
-    [[nodiscard]] auto fd() const noexcept -> utils::file_descriptor_ref { return fd_; }
+    [[nodiscard]] auto fd() const noexcept -> os::file_descriptor_ref { return fd_; }
 
     [[nodiscard]] auto next() noexcept -> Result<std::optional<dir_entry>>;
 
@@ -491,7 +491,7 @@ private:
     std::error_code error_{ };
     std::size_t pos_{ 0 };
     std::size_t filled_{ 0 };
-    utils::file_descriptor_ref fd_;
+    os::file_descriptor_ref fd_;
 };
 
 } // namespace linyaps_box::os

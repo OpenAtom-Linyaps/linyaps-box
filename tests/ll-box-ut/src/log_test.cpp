@@ -791,7 +791,7 @@ TEST_F(LogIOSmoke, FileText)
     std::string tmp{ "/tmp/ll_box_test_XXXXXX" };
     const auto ret = ::mkstemp(const_cast<char *>(tmp.data()));
     ASSERT_GE(ret, 0);
-    linyaps_box::utils::file_descriptor fd{ ret };
+    linyaps_box::os::file_descriptor fd{ ret };
 
     auto &logger = linyaps_box::log::global_logger::instance();
     {
@@ -847,7 +847,7 @@ TEST_F(LogIOSmoke, MultiSink)
     std::string tmp{ "/tmp/ll_box_test_XXXXXX" };
     const auto ret = ::mkstemp(const_cast<char *>(tmp.data()));
     ASSERT_GE(ret, 0);
-    linyaps_box::utils::file_descriptor fd{ ret };
+    linyaps_box::os::file_descriptor fd{ ret };
 
     std::vector<std::unique_ptr<linyaps_box::log::sink>> sinks;
     sinks.emplace_back(

@@ -5,7 +5,7 @@
 #pragma once
 
 #include "linyaps_box/log/utils.h"
-#include "linyaps_box/utils/file_describer.h"
+#include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/utils/span.h"
 
 #include <fmt/std.h>
@@ -129,8 +129,8 @@ using message = std::variant<log, stage, pid_report, console_fd, proceed>;
 struct datagram
 {
     message body;
-    std::vector<utils::file_descriptor> fds;
-    [[nodiscard]] auto take_fds() -> std::vector<utils::file_descriptor>;
+    std::vector<os::file_descriptor> fds;
+    [[nodiscard]] auto take_fds() -> std::vector<os::file_descriptor>;
 };
 
 [[nodiscard]] auto serialize(const message &msg) -> std::vector<std::byte>;
