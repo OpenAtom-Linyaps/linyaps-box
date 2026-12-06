@@ -9,7 +9,7 @@
 
 #include <sys/types.h>
 
-namespace linyaps_box::utils {
+namespace linyaps_box::os {
 
 auto open_namespace_fd(pid_t target_pid, config::ns::type ns_type) -> os::file_descriptor;
 
@@ -30,4 +30,4 @@ auto verify_namespace_fd(const os::file_descriptor &fd, config::ns::type type) -
 // with the USER namespace joined first.
 auto join_namespaces_with_path(const std::vector<config::ns> &namespaces) -> void;
 
-} // namespace linyaps_box::utils
+} // namespace linyaps_box::os

@@ -17,6 +17,7 @@
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/mount.h"
+#include "linyaps_box/os/namespace.h"
 #include "linyaps_box/os/process.h"
 #include "linyaps_box/os/signal.h"
 #include "linyaps_box/os/system.h"
@@ -30,7 +31,6 @@
 #include "linyaps_box/utils/cgroups.h"
 #include "linyaps_box/utils/enum_formatter.h" // IWYU pragma: keep
 #include "linyaps_box/utils/session.h"
-#include "linyaps_box/utils/setns.h"
 #include "utils/defer.h"
 
 #include <linux/magic.h>
@@ -1595,7 +1595,7 @@ int clone_fn(void *data) noexcept
         // runc/crun/youki semantics.  Type verification happens on the fd that
         // is passed to setns, so there is no TOCTOU gap.
         if (oci_config.linux_ && oci_config.linux_->namespaces) {
-            utils::join_namespaces_with_path(*oci_config.linux_->namespaces);
+            os::join_namespaces_with_path(*oci_config.linux_->namespaces);
         }
 
         auto rootfs = container.get_config().root_->path;

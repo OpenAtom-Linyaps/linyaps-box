@@ -10,6 +10,7 @@
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h" // IWYU pragma: keep
 #include "linyaps_box/os/io.h"
+#include "linyaps_box/os/namespace.h"
 #include "linyaps_box/os/process.h"
 #include "linyaps_box/protocol/message_channel.h"
 #include "linyaps_box/protocol/sync_socket_forwarder.h"
@@ -19,7 +20,6 @@
 #include "linyaps_box/utils/defer.h"
 #include "linyaps_box/utils/environ.h"
 #include "linyaps_box/utils/session.h"
-#include "linyaps_box/utils/setns.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <algorithm>
@@ -223,7 +223,7 @@ void child_apply_rlimits(const linyaps_box::config::process &proc)
 
         bool pid_ns{ false };
         if (config.linux_ && config.linux_->namespaces) {
-            linyaps_box::utils::join_container_namespaces(target_pid, *config.linux_);
+            linyaps_box::os::join_container_namespaces(target_pid, *config.linux_);
             pid_ns = std::any_of(config.linux_->namespaces->cbegin(),
                                  config.linux_->namespaces->cend(),
                                  [](const auto &ns) {

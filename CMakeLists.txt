@@ -376,7 +376,7 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/os/file_describer.cpp
     src/linyaps_box/utils/semver.cpp
     src/linyaps_box/utils/session.cpp
-    src/linyaps_box/utils/setns.cpp
+    src/linyaps_box/os/namespace.cpp
     src/linyaps_box/os/signal.cpp
     src/linyaps_box/utils/utf8.cpp
     src/linyaps_box/utils/utils.cpp
