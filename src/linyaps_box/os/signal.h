@@ -8,7 +8,7 @@
 
 #include <csignal> // IWYU pragma: keep
 
-namespace linyaps_box::utils {
+namespace linyaps_box::os {
 
 auto sigfillset(sigset_t &set) -> void;
 
@@ -22,4 +22,4 @@ auto reset_signals(const sigset_t &set) -> void;
 
 auto create_signalfd(const sigset_t &set, bool nonblock = true) -> os::file_descriptor;
 
-} // namespace linyaps_box::utils
+} // namespace linyaps_box::os

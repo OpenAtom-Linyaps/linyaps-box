@@ -2,13 +2,13 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/utils/signal.h"
+#include "linyaps_box/os/signal.h"
 
 #include <sys/signalfd.h>
 
 #include <system_error>
 
-namespace linyaps_box::utils {
+namespace linyaps_box::os {
 
 auto sigfillset(sigset_t &set) -> void
 {
@@ -82,4 +82,4 @@ auto create_signalfd(const sigset_t &set, bool nonblock) -> os::file_descriptor
     return os::file_descriptor(ret);
 }
 
-} // namespace linyaps_box::utils
+} // namespace linyaps_box::os
