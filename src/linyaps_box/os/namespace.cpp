@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/utils/setns.h"
+#include "linyaps_box/os/namespace.h"
 
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h"
@@ -23,7 +23,7 @@
 #include <sched.h>
 #include <unistd.h>
 
-namespace linyaps_box::utils {
+namespace linyaps_box::os {
 
 using namespace linyaps_box::config;
 
@@ -153,4 +153,4 @@ auto join_namespaces_with_path(const std::vector<ns> &namespaces) -> void
     join_namespaces_in_order(ns_fds);
 }
 
-} // namespace linyaps_box::utils
+} // namespace linyaps_box::os
