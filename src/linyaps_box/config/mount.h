@@ -17,7 +17,6 @@
 namespace linyaps_box::config {
 
 enum class vfs_flag : uint32_t {
-    none = 0,
     bind = 1U << 0,
     rec = 1U << 1,
     ro = 1U << 2,
@@ -41,8 +40,7 @@ enum class vfs_flag : uint32_t {
 LINYAPS_ENABLE_BITMASK_ENUM(vfs_flag);
 
 LINYAPS_REGISTER_ENUM_TABLE(vfs_flag,
-                            19,
-                            { vfs_flag::none, "defaults" },
+                            18,
                             { vfs_flag::bind, "bind" },
                             { vfs_flag::rec, "rec" },
                             { vfs_flag::ro, "ro" },
@@ -63,7 +61,6 @@ LINYAPS_REGISTER_ENUM_TABLE(vfs_flag,
                             { vfs_flag::remount, "remount" })
 
 enum class propagation_flag : uint8_t {
-    none = 0,
     private_ = 1U << 0,
     slave = 1U << 1,
     shared = 1U << 2,
@@ -74,8 +71,7 @@ enum class propagation_flag : uint8_t {
 LINYAPS_ENABLE_BITMASK_ENUM(propagation_flag);
 
 LINYAPS_REGISTER_ENUM_TABLE(propagation_flag,
-                            6,
-                            { propagation_flag::none, "none" },
+                            5,
                             { propagation_flag::private_, "private" },
                             { propagation_flag::slave, "slave" },
                             { propagation_flag::shared, "shared" },
@@ -83,7 +79,6 @@ LINYAPS_REGISTER_ENUM_TABLE(propagation_flag,
                             { propagation_flag::rec, "rec" })
 
 enum class recursive_attr_flag : std::uint8_t {
-    none = 0,
     rdonly = 1U << 0,
     nosuid = 1U << 1,
     nodev = 1U << 2,
@@ -97,8 +92,7 @@ enum class recursive_attr_flag : std::uint8_t {
 LINYAPS_ENABLE_BITMASK_ENUM(recursive_attr_flag);
 
 LINYAPS_REGISTER_ENUM_TABLE(recursive_attr_flag,
-                            9,
-                            { recursive_attr_flag::none, "none" },
+                            8,
                             { recursive_attr_flag::rdonly, "rdonly" },
                             { recursive_attr_flag::nosuid, "nosuid" },
                             { recursive_attr_flag::nodev, "nodev" },
@@ -113,7 +107,6 @@ struct mount
     enum class idmap_type : std::uint8_t { idmap, ridmap };
 
     enum class extension : std::uint8_t {
-        none = 0,
         copy_symlink = (1U << 0),
         tmpcopyup = (1U << 1),
     };
@@ -127,7 +120,7 @@ struct mount
     utils::bitflags<vfs_flag> vfs_flags;
     utils::bitflags<propagation_flag> propagation_flags;
     std::optional<recursive_attr> rec_attr;
-    extension extension_flags{ extension::none };
+    extension extension_flags{ };
     std::optional<idmap_type> idmap;
 
     std::optional<std::string> source;
@@ -142,8 +135,7 @@ struct mount
 LINYAPS_ENABLE_BITMASK_ENUM(mount::extension);
 
 LINYAPS_REGISTER_ENUM_TABLE(mount::extension,
-                            3,
-                            { mount::extension::none, "none" },
+                            2,
                             { mount::extension::copy_symlink, "copy-symlink" },
                             { mount::extension::tmpcopyup, "tmpcopyup" })
 
