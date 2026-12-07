@@ -17,6 +17,7 @@ set(linyaps-box_UNIT_TESTS_SOURCE
     src/config/time_offset_test.cpp
     src/container_status_test.cpp
     src/date_test.cpp
+    src/event_loop_test.cpp
     src/log_test.cpp
     src/main.cpp
     src/message_channel_test.cpp
