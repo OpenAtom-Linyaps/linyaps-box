@@ -330,6 +330,7 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/container_ref.cpp
     src/linyaps_box/container_status.cpp
     src/linyaps_box/impl/disabled_cgroup_manager.cpp
+    src/linyaps_box/infra/event_loop.cpp
     src/linyaps_box/infra/process_handle.cpp
     src/linyaps_box/infra/ringbuffer.cpp
     src/linyaps_box/infra/rootfs.cpp
@@ -347,6 +348,7 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/log/sinks/stderr_sink.cpp
     src/linyaps_box/log/sinks/syslog_sink.cpp
     src/linyaps_box/log/utils.cpp
+    src/linyaps_box/os/event.cpp
     src/linyaps_box/os/fs.cpp
     src/linyaps_box/os/io.cpp
     src/linyaps_box/os/mm.cpp
