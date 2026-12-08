@@ -56,10 +56,10 @@ auto close_range_fallback(unsigned int first,
     const bool set_cloexec = flags.contains(sys::close_range_flag::cloexec);
 
     std::array<std::byte, 4096> buf{ };
-    directory dir{ dir_fd->ref(), buf };
+    directory_reader reader{ dir_fd->ref(), buf };
 
     while (true) {
-        auto next = dir.next();
+        auto next = reader.next();
         if (UNLIKELY(!next)) {
             return unexpected{ next.error() };
         }

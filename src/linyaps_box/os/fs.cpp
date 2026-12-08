@@ -7,19 +7,47 @@
 #include "linyaps_box/os/syscall_nr.h"
 #include "linyaps_box/utils/utils.h"
 
+#include <sys/syscall.h>
+
 #include <sys/stat.h>
 
 #ifdef LINYAPS_BOX_HAVE_OPENAT2_H
 #  include <linux/openat2.h>
 #endif
 
+#include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
-#include <optional>
 
 #include <dirent.h>
+#include <unistd.h>
+
+namespace linyaps_box::os {
 
 namespace {
+
+// struct linux_dirent64 {
+//   ino64_t        d_ino;    /* 64-bit inode number */
+//   loff_t         d_off;    /* Not an offset; see getdents() */
+//   unsigned short d_reclen; /* Size of this dirent */
+//   unsigned char  d_type;   /* File type */
+//   char           d_name[]; /* Filename (null-terminated) */
+// };
+
+// we don't use the kernel's dirent struct directly because it has a flexible array member, which is
+// not standard C++ and can cause issues with alignment and copying.
+// Instead, we define our own struct that matches the layout of linux_dirent64 up to the d_name
+// field.
+struct linux_dirent64
+{
+    std::uint64_t d_ino;
+    std::int64_t d_off;
+    unsigned short d_reclen;
+    unsigned char d_type;
+};
+
+constexpr auto dirent_name_offset = offsetof(linux_dirent64, d_type) + 1;
 
 auto to_dir_entry_file_type(unsigned char d_type) noexcept -> std::filesystem::file_type
 {
@@ -44,9 +72,25 @@ auto to_dir_entry_file_type(unsigned char d_type) noexcept -> std::filesystem::f
     }
 }
 
-} // namespace
+auto getdents64(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
+  -> Result<std::size_t>
+{
+    // Use the syscall directly to support glibc before 2.30.
+    while (true) {
+        const auto ret = ::syscall(__NR_getdents64, fd.get(), buf.data(), buf.size());
+        if (LIKELY(ret >= 0)) {
+            return static_cast<std::size_t>(ret);
+        }
 
-namespace linyaps_box::os {
+        if (errno == EINTR) {
+            continue;
+        }
+
+        return unexpected{ make_error_code(errno) };
+    }
+}
+
+} // namespace
 
 namespace sys {
 auto open_option::from_raw(unsigned int raw) noexcept -> Result<open_option>
@@ -166,6 +210,41 @@ auto openat2(os::file_descriptor_ref dirfd,
 
         return unexpected{ make_error_code(errno) };
     }
+}
+
+auto directory_reader::next() noexcept -> Result<std::optional<dir_entry_view>>
+{
+    if (exhausted_) {
+        return std::nullopt;
+    }
+
+    if (pos_ == filled_) {
+        if (UNLIKELY(buffer_.empty())) {
+            return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+        }
+
+        auto n = getdents64(fd_, buffer_);
+        if (UNLIKELY(!n)) {
+            return unexpected{ n.error() };
+        }
+
+        if (*n == 0) {
+            exhausted_ = true;
+            return std::nullopt;
+        }
+
+        pos_ = 0;
+        filled_ = *n;
+    }
+
+    const auto *record = buffer_.data() + pos_;
+    linux_dirent64 raw; // NOLINT
+    std::memcpy(&raw, record, dirent_name_offset);
+    const char *name_ptr = reinterpret_cast<const char *>(record) + dirent_name_offset; // NOLINT
+
+    pos_ += raw.d_reclen;
+
+    return dir_entry_view{ name_ptr, raw.d_ino, to_dir_entry_file_type(raw.d_type) };
 }
 
 auto unlinkat(os::file_descriptor_ref dirfd,
@@ -411,19 +490,6 @@ auto fcntl_getfd(os::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>
     return sys::fd_flag(ret);
 }
 
-auto getdents64(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
-  -> Result<std::size_t>
-{
-    // getdents64 was added after glibc 2.30 but we need support 2.28,
-    // so use syscall directly.
-    auto ret = syscall(__NR_getdents64, fd.get(), buf.data(), buf.size());
-    if (UNLIKELY(ret < 0)) {
-        return unexpected{ make_error_code(errno) };
-    }
-
-    return ret;
-}
-
 auto fstatfs(os::file_descriptor_ref fd) noexcept -> Result<struct statfs>
 {
     struct statfs sf{ };
@@ -550,67 +616,6 @@ auto to_fs_file_type(mode_t val) noexcept -> std::filesystem::file_type
     default:
         return std::filesystem::file_type::unknown;
     }
-}
-
-auto directory::fail(std::error_code ec) noexcept -> Result<std::optional<dir_entry>>
-{
-    error_ = ec;
-    return unexpected{ error_ };
-}
-
-auto directory::next() noexcept -> Result<std::optional<dir_entry>>
-{
-    if (UNLIKELY(static_cast<bool>(error_))) {
-        return unexpected{ error_ };
-    }
-
-    while (pos_ >= filled_) {
-        auto n = getdents64(fd_, buffer_);
-        if (UNLIKELY(!n)) {
-            return fail(n.error());
-        }
-
-        if (*n == 0) {
-            return std::optional<dir_entry>{ };
-        }
-
-        pos_ = 0;
-        filled_ = *n;
-    }
-
-    if (UNLIKELY(filled_ - pos_ < sizeof(sys::linux_dirent64))) {
-        return fail(std::make_error_code(std::errc::io_error));
-    }
-
-    // The kernel buffer is only byte-aligned, so load the fixed header with
-    // memcpy instead of casting a misaligned linux_dirent64*.
-    sys::linux_dirent64 raw{ };
-    std::memcpy(&raw, buffer_.data() + pos_, sizeof(raw));
-    if (UNLIKELY(raw.d_reclen < sizeof(sys::linux_dirent64) || pos_ + raw.d_reclen > filled_)) {
-        return fail(std::make_error_code(std::errc::io_error));
-    }
-
-    // d_name is a flexible array that must be NUL-terminated inside the
-    // record; bound the scan by d_reclen so a malformed (or forged) entry
-    // cannot make us read past the buffer.
-    constexpr auto name_offset = offsetof(sys::linux_dirent64, d_type) + 1;
-    static_assert(name_offset < sizeof(sys::linux_dirent64));
-
-    const char *name_ptr =
-      reinterpret_cast<const char *>(buffer_.data() + pos_) + name_offset; // NOLINT
-    const auto name_capacity = static_cast<std::size_t>(raw.d_reclen) - name_offset;
-    const void *name_end = std::memchr(name_ptr, '\0', name_capacity);
-    if (UNLIKELY(name_end == nullptr)) {
-        return fail(std::make_error_code(std::errc::io_error));
-    }
-
-    pos_ += raw.d_reclen;
-
-    return std::optional<dir_entry>{ dir_entry{
-      std::string_view{ name_ptr,
-                        static_cast<std::size_t>(static_cast<const char *>(name_end) - name_ptr) },
-      raw.d_ino,
-      to_dir_entry_file_type(raw.d_type) } };
 }
 
 } // namespace linyaps_box::os
