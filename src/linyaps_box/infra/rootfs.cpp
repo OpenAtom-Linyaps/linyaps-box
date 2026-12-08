@@ -593,9 +593,9 @@ auto remove_all_in_dir(os::file_descriptor_ref dirfd, const std::filesystem::pat
         const auto subfd = std::move(*subfd_res);
 
         // Scan the directory.
-        os::directory dir{ subfd.ref(), *buf };
+        os::directory_reader reader{ subfd.ref(), *buf };
         while (true) {
-            auto next = dir.next();
+            auto next = reader.next();
             if (UNLIKELY(!next)) {
                 return unexpected{ next.error() };
             }

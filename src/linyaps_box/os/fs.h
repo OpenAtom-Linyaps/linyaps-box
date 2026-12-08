@@ -7,6 +7,7 @@
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
+#include "linyaps_box/utils/span.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
@@ -275,14 +276,6 @@ struct open_how
     }
 };
 
-struct linux_dirent64
-{
-    uint64_t d_ino;
-    int64_t d_off;
-    unsigned short d_reclen;
-    unsigned char d_type;
-};
-
 enum class memfd_flag : std::uint8_t {
     cloexec = MFD_CLOEXEC,
     allow_sealing = MFD_ALLOW_SEALING,
@@ -319,6 +312,83 @@ LINYAPS_REGISTER_ENUM_TABLE(statx_flag,
                             { statx_flag::mnt_id_unique, "STATX_MNT_ID_UNIQUE" })
 
 } // namespace sys
+
+class dir_ref
+{
+public:
+    constexpr dir_ref(os::file_descriptor_ref fd) noexcept // NOLINT
+        : fd_(fd.get())
+    {
+    }
+
+    [[nodiscard]] constexpr auto native_dirfd() const noexcept -> int { return fd_; }
+
+    [[nodiscard]] static constexpr auto cwd() noexcept -> dir_ref { return dir_ref{ AT_FDCWD }; }
+
+private:
+    explicit constexpr dir_ref(int fd) noexcept
+        : fd_(fd)
+    {
+    }
+
+    int fd_;
+};
+
+class dir_entry_view
+{
+public:
+    [[nodiscard]] constexpr auto name() const noexcept -> std::string_view { return name_; }
+
+    [[nodiscard]] constexpr auto inode() const noexcept -> uint64_t { return inode_; }
+
+    [[nodiscard]] constexpr auto type() const noexcept -> std::filesystem::file_type
+    {
+        return type_;
+    }
+
+private:
+    friend class directory_reader;
+
+    constexpr dir_entry_view(std::string_view name,
+                             uint64_t inode,
+                             std::filesystem::file_type type) noexcept
+        : name_(name)
+        , inode_(inode)
+        , type_(type)
+    {
+    }
+
+    std::string_view name_;
+    uint64_t inode_;
+    std::filesystem::file_type type_;
+};
+
+class directory_reader
+{
+public:
+    directory_reader(os::file_descriptor_ref fd, utils::span<std::byte> buffer) noexcept
+        : buffer_(buffer)
+        , fd_(fd)
+    {
+    }
+
+    ~directory_reader() = default;
+    directory_reader(const directory_reader &) = delete;
+    auto operator=(const directory_reader &) -> directory_reader & = delete;
+    directory_reader(directory_reader &&) = delete;
+    auto operator=(directory_reader &&) -> directory_reader & = delete;
+
+    // Returns an entry (including "." and ".."), nullopt at exhausted, or an error.
+    // The returned name is only guaranteed valid until the next call to next().
+    [[nodiscard]] auto next() noexcept -> Result<std::optional<dir_entry_view>>;
+
+private:
+    utils::span<std::byte> buffer_;
+    std::size_t pos_{ 0 };
+    std::size_t filled_{ 0 };
+    os::file_descriptor_ref fd_;
+    bool exhausted_{ false };
+};
 
 [[nodiscard]] auto open(const std::filesystem::path &path,
                         sys::open_option opt,
@@ -395,9 +465,6 @@ LINYAPS_REGISTER_ENUM_TABLE(statx_flag,
 
 [[nodiscard]] auto fcntl_getfd(os::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>;
 
-[[nodiscard]] auto getdents64(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept
-  -> Result<std::size_t>;
-
 [[nodiscard]] auto fstatfs(os::file_descriptor_ref fd) noexcept -> Result<struct statfs>;
 
 [[nodiscard]] auto statx(os::file_descriptor_ref fd,
@@ -431,68 +498,6 @@ LINYAPS_REGISTER_ENUM_TABLE(statx_flag,
   -> Result<os::file_descriptor>;
 
 auto to_fs_file_type(mode_t val) noexcept -> std::filesystem::file_type;
-
-class directory;
-
-class dir_entry
-{
-public:
-    constexpr dir_entry() noexcept = default;
-
-    [[nodiscard]] constexpr auto name() const noexcept -> std::string_view { return name_; }
-
-    [[nodiscard]] constexpr auto inode() const noexcept -> uint64_t { return inode_; }
-
-    [[nodiscard]] constexpr auto type() const noexcept -> std::filesystem::file_type
-    {
-        return type_;
-    }
-
-private:
-    friend class directory;
-
-    constexpr dir_entry(std::string_view name,
-                        uint64_t inode,
-                        std::filesystem::file_type type) noexcept
-        : name_(name)
-        , inode_(inode)
-        , type_(type)
-    {
-    }
-
-    std::string_view name_;
-    uint64_t inode_{ 0 };
-    std::filesystem::file_type type_{ std::filesystem::file_type::unknown };
-};
-
-class directory
-{
-public:
-    directory(os::file_descriptor_ref fd, utils::span<std::byte> buffer) noexcept
-        : buffer_(buffer)
-        , fd_(fd)
-    {
-    }
-
-    directory(const directory &) = delete;
-    auto operator=(const directory &) -> directory & = delete;
-    directory(directory &&) noexcept = default;
-    auto operator=(directory &&) noexcept -> directory & = default;
-    ~directory() noexcept = default;
-
-    [[nodiscard]] auto fd() const noexcept -> os::file_descriptor_ref { return fd_; }
-
-    [[nodiscard]] auto next() noexcept -> Result<std::optional<dir_entry>>;
-
-private:
-    [[nodiscard]] auto fail(std::error_code ec) noexcept -> Result<std::optional<dir_entry>>;
-
-    utils::span<std::byte> buffer_;
-    std::error_code error_{ };
-    std::size_t pos_{ 0 };
-    std::size_t filled_{ 0 };
-    os::file_descriptor_ref fd_;
-};
 
 } // namespace linyaps_box::os
 
