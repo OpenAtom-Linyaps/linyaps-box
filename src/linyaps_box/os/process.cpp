@@ -44,9 +44,9 @@ auto pidfd_open(pid_t pid) noexcept -> Result<os::file_descriptor>
     return unexpected{ make_error_code(errno) };
 }
 
-auto pidfd_send_signal(os::file_descriptor_ref pidfd, int signal) noexcept -> Result<void>
+auto pidfd_send_signal(os::file_descriptor_ref pidfd, signal_number signal) noexcept -> Result<void>
 {
-    const auto ret = ::syscall(nr_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U);
+    const auto ret = ::syscall(nr_pidfd_send_signal, pidfd.get(), signal.native(), nullptr, 0U);
     if (LIKELY(ret == 0)) {
         return { };
     }
@@ -130,9 +130,9 @@ auto set_control_terminal(os::file_descriptor_ref fd) noexcept -> Result<void>
     return details::ioctl(fd.get(), TIOCSCTTY, 0).transform([](int) { });
 }
 
-[[nodiscard]] auto kill_process(pid_t pid, int signal) noexcept -> Result<void>
+[[nodiscard]] auto kill_process(pid_t pid, signal_number signal) noexcept -> Result<void>
 {
-    const auto ret = ::kill(pid, signal);
+    const auto ret = ::kill(pid, signal.native());
     if (LIKELY(ret == 0)) {
         return { };
     }

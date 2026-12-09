@@ -15,67 +15,99 @@
 
 #include <array>
 #include <charconv>
-#include <csignal>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include <unistd.h>
 
 namespace {
 
-struct SignalItem
-{
-    std::string_view name;
-    int value;
-};
+namespace os = linyaps_box::os;
+namespace utils = linyaps_box::utils;
 
-auto str_to_signal(std::string_view str) noexcept -> int
+auto parse_decimal(std::string_view text) noexcept -> std::optional<int>
 {
-    if (str.rfind("SIG", 0) != std::string_view::npos) {
-        str.remove_prefix(3);
+    if (text.empty() || text.front() < '0' || text.front() > '9') {
+        return std::nullopt;
     }
 
-    static constexpr std::array sig_list{
-        SignalItem{ "ABRT", SIGABRT },     SignalItem{ "ALRM", SIGALRM },
-        SignalItem{ "BUS", SIGBUS },       SignalItem{ "CHLD", SIGCHLD },
-#ifdef SIGCLD
-        SignalItem{ "CLD", SIGCLD }, // alias for CHLD
-#endif
-        SignalItem{ "CONT", SIGCONT },     SignalItem{ "FPE", SIGFPE },
-        SignalItem{ "HUP", SIGHUP },       SignalItem{ "ILL", SIGILL },
-        SignalItem{ "INT", SIGINT },       SignalItem{ "IO", SIGIO },
-        SignalItem{ "IOT", SIGIOT },       SignalItem{ "KILL", SIGKILL },
-        SignalItem{ "PIPE", SIGPIPE },     SignalItem{ "POLL", SIGPOLL },
-        SignalItem{ "PROF", SIGPROF },     SignalItem{ "PWR", SIGPWR },
-        SignalItem{ "QUIT", SIGQUIT },     SignalItem{ "SEGV", SIGSEGV },
-        SignalItem{ "STOP", SIGSTOP },     SignalItem{ "SYS", SIGSYS },
-        SignalItem{ "TERM", SIGTERM },     SignalItem{ "TRAP", SIGTRAP },
-        SignalItem{ "TSTP", SIGTSTP },     SignalItem{ "TTIN", SIGTTIN },
-        SignalItem{ "TTOU", SIGTTOU },     SignalItem{ "URG", SIGURG },
-        SignalItem{ "USR1", SIGUSR1 },     SignalItem{ "USR2", SIGUSR2 },
-        SignalItem{ "VTALRM", SIGVTALRM }, SignalItem{ "WINCH", SIGWINCH },
-        SignalItem{ "XCPU", SIGXCPU },     SignalItem{ "XFSZ", SIGXFSZ },
+    int value{ };
+    const auto *begin = text.data();
+    const auto *end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
+    if (ec != std::errc{ } || ptr != end) {
+        return std::nullopt;
+    }
+
+    return value;
+}
+
+auto signal_from_native(int value) noexcept -> std::optional<os::signal_number>
+{
+    if (const auto signal = os::signal_number::from_native(value)) {
+        return *signal;
+    }
+
+    return std::nullopt;
+}
+
+// The kill command owns its accepted input syntax, including aliases and RT offsets.
+auto parse_signal(std::string_view text) noexcept -> std::optional<os::signal_number>
+{
+    if (const auto number = parse_decimal(text)) {
+        return signal_from_native(*number);
+    }
+
+    auto name = text;
+    if (utils::equals_ignore_ascii_case(name.substr(0, 3), "SIG")) {
+        name.remove_prefix(3);
+    }
+
+    static constexpr auto aliases = std::array{
+        std::pair{ "CLD", SIGCHLD },
+        std::pair{ "IOT", SIGABRT },
+        std::pair{ "POLL", SIGIO },
+        std::pair{ "UNUSED", SIGSYS },
     };
 
-    constexpr auto sorted [[maybe_unused]] = []() noexcept {
-        for (size_t i = 1; i < sig_list.size(); ++i) {
-            if (sig_list[i - 1].name >= sig_list[i].name) {
-                return false;
-            }
+    for (const auto &alias : aliases) {
+        if (utils::equals_ignore_ascii_case(name, alias.first)) {
+            return signal_from_native(alias.second);
         }
-        return true;
-    }();
-    static_assert(sorted, "signal list must be sorted alphabetically");
-
-    const auto *it = std::lower_bound(sig_list.cbegin(),
-                                      sig_list.cend(),
-                                      str,
-                                      [](const SignalItem &item, std::string_view val) -> bool {
-                                          return item.name < val;
-                                      });
-    if (it == sig_list.cend() || it->name != str) {
-        return -1;
     }
 
-    return it->value;
+    if (utils::equals_ignore_ascii_case(name, "RTMIN")) {
+        return signal_from_native(SIGRTMIN);
+    }
+
+    if (utils::equals_ignore_ascii_case(name, "RTMAX")) {
+        return signal_from_native(SIGRTMAX);
+    }
+
+    if (name.size() > 6) {
+        const auto from_min = utils::equals_ignore_ascii_case(name.substr(0, 6), "RTMIN+");
+        const auto from_max = utils::equals_ignore_ascii_case(name.substr(0, 6), "RTMAX-");
+
+        if (from_min || from_max) {
+            const auto offset = parse_decimal(name.substr(6));
+
+            const auto minimum = SIGRTMIN;
+            const auto maximum = SIGRTMAX;
+            if (!offset || *offset > maximum - minimum) {
+                return std::nullopt;
+            }
+
+            return signal_from_native(from_min ? minimum + *offset : maximum - *offset);
+        }
+    }
+
+    if (const auto signal = os::signal_number::from_name(text)) {
+        return *signal;
+    }
+
+    return std::nullopt;
 }
 
 auto default_root_path() -> std::filesystem::path
@@ -318,33 +350,24 @@ auto register_kill(CLI::App &app, linyaps_box::command::kill_options &opts) -> C
     auto *cmd =
       app.add_subcommand("kill", "Send the specified signal to the container init process");
     cmd->add_option("CONTAINER", opts.container, "The container ID")->required();
-    cmd->add_option("SIGNAL", opts.signal, "Signal to send")
-      ->transform([](const std::string &str) -> std::string {
-          int sig{ };
-          auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), sig);
-          if (ec == std::errc{ } && ptr == str.data() + str.size()) {
-              if (sig < 0 || sig >= NSIG) {
-                  throw CLI::ValidationError("SIGNAL", "signal number out of range: " + str);
-              }
+    cmd
+      ->add_option(
+        "SIGNAL",
+        [&opts](const CLI::results_t &results) {
+            if (results.size() != 1) {
+                return false;
+            }
 
-              return str;
-          }
+            const auto signal = parse_signal(results.front());
+            if (!signal) {
+                return false;
+            }
 
-          const auto sig_num = str_to_signal(str);
-          if (UNLIKELY(sig_num < 0)) {
-              throw CLI::ValidationError("SIGNAL", "invalid signal: " + str);
-          }
-
-          std::array<char, std::numeric_limits<int>::digits10 + 2> buf; // NOLINT
-          auto [end, err] = std::to_chars(buf.data(), buf.data() + buf.size(), sig_num);
-          if (UNLIKELY(err != std::errc{ })) {
-              throw std::logic_error("signal mapping error");
-          }
-          *end = '\0';
-
-          return std::string{ buf.data() };
-      })
-      ->default_val(SIGTERM);
+            opts.signal = *signal;
+            return true;
+        },
+        "Signal to send")
+      ->default_val(os::signal_number::term);
     return cmd;
 }
 

@@ -10,7 +10,7 @@
 #include <limits>
 #include <optional>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #if defined(__GNUC__) || defined(__clang__)
 #  define LIKELY(x) __builtin_expect((x), 1)
@@ -21,6 +21,11 @@
 #endif
 
 namespace linyaps_box::utils {
+
+[[nodiscard]] auto ascii_upper(char ch) noexcept -> char;
+
+[[nodiscard]] auto equals_ignore_ascii_case(std::string_view lhs, std::string_view rhs) noexcept
+  -> bool;
 
 namespace detail {
 

@@ -6,6 +6,7 @@
 
 #include "linyaps_box/log/macro.h"
 
+#include <algorithm>
 #include <chrono>
 #include <random>
 #include <thread>
@@ -13,6 +14,20 @@
 #include <unistd.h>
 
 namespace linyaps_box::utils {
+
+auto ascii_upper(char ch) noexcept -> char
+{
+    return (ch >= 'a' && ch <= 'z') ? static_cast<char>(ch - ('a' - 'A')) : ch;
+}
+
+auto equals_ignore_ascii_case(std::string_view lhs, std::string_view rhs) noexcept -> bool
+{
+    return lhs.size() == rhs.size()
+      && std::equal(lhs.cbegin(), lhs.cend(), rhs.cbegin(), [](char lhs, char rhs) {
+               return ascii_upper(lhs) == ascii_upper(rhs);
+           });
+}
+
 auto gen_random_string(std::size_t len) noexcept -> std::string
 {
     constexpr std::string_view charset = "0123456789"

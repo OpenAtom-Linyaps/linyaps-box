@@ -6,6 +6,7 @@
 
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
+#include "linyaps_box/os/signal.h"
 
 #include <cstdint>
 #include <optional>
@@ -86,7 +87,7 @@ public:
 
     [[nodiscard]] auto status() const noexcept -> os::Result<process_stat>;
 
-    auto send_signal(int sig) noexcept -> os::Result<void>;
+    auto send_signal(os::signal_number sig) noexcept -> os::Result<void>;
 
     [[nodiscard]] auto pid() const noexcept -> pid_t { return pid_; }
 

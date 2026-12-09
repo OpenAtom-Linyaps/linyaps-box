@@ -80,11 +80,11 @@ void handle_fd_error(const struct epoll_event &ev,
 
 auto container_monitor::enable_signal_forwarding() -> void
 {
-    sigset_t set;
-    os::sigfillset(set);
-    os::sigprocmask(SIG_BLOCK, set, nullptr);
-
-    signal_fd = os::create_signalfd(set);
+    const auto set = os::signal_set::full();
+    os::throw_if_error(os::update_signal_mask(os::sys::signal_mask_operation::block, set),
+                       "block signals for signalfd");
+    signal_fd = os::throw_if_error(
+      os::create_signalfd(set, os::sys::signalfd_flag::cloexec | os::sys::signalfd_flag::nonblock));
 
     // Reap any children that exited before signalfd was installed.
     // Without this they'd become zombies — signalfd only delivers SIGCHLD
@@ -123,42 +123,47 @@ auto container_monitor::handle_signals() -> void
 
         assert(result.value() == sizeof(info));
 
-        switch (info.ssi_signo) {
-        case SIGCHLD: {
+        const auto signal =
+          os::throw_if_error(os::signal_number::from_native(static_cast<int>(info.ssi_signo)));
+
+        if (signal == os::signal_number::child) {
             int status{ 0 };
             auto res = linyaps_box::os::waitpid(-1, status, WNOHANG);
             if (!res || *res == 0) {
-                break;
+                continue;
             }
 
             if (*res == pid) {
                 child_exited = true;
                 exit_code = os::throw_if_error(os::get_exit_code(status));
             }
-        } break;
-        case SIGWINCH: {
+
+            continue;
+        }
+
+        if (signal == os::signal_number::winch) {
             if (master && host_tty) {
                 master->resize(host_tty->get_size());
             }
-        } break;
-        default: {
-            if (!child_exited) {
-                ::kill(pid, static_cast<int>(info.ssi_signo));
-            }
-        } break;
+
+            continue;
+        }
+
+        if (!child_exited) {
+            static_cast<void>(os::kill_process(pid, signal));
         }
     }
 }
 
 auto container_monitor::kill_child() noexcept -> int
 {
-    const auto ret = ::kill(pid, SIGKILL);
-    if (ret < 0) {
-        if (LIKELY(errno == ESRCH)) {
+    const auto killed = os::kill_process(pid, os::signal_number::kill);
+    if (!killed) {
+        if (LIKELY(killed.error() == std::errc::no_such_process)) {
             return 0;
         }
 
-        LINYAPS_BOX_LOG_ERROR_ERRNO(errno, "failed to kill container");
+        LINYAPS_BOX_LOG_ERROR_ERRNO(killed.error().value(), "failed to kill container");
         return -1;
     }
 

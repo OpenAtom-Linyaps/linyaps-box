@@ -5,6 +5,7 @@
 #pragma once
 
 #include "linyaps_box/log/utils.h"
+#include "linyaps_box/os/signal.h"
 
 #include <linyaps_box/cgroup_manager.h>
 
@@ -69,7 +70,7 @@ struct run_options
 struct kill_options
 {
     std::string container;
-    int signal{ };
+    os::signal_number signal{ os::signal_number::term };
 };
 
 struct options

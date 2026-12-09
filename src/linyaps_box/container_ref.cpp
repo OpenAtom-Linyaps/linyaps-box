@@ -503,7 +503,7 @@ auto verify_container_process(const infra::process_handle &handle,
 
 } // anonymous namespace
 
-void container_ref::kill(int signal) const
+void container_ref::kill(os::signal_number signal) const
 {
     auto st = this->status();
 
