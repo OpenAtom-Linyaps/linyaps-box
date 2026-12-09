@@ -102,6 +102,20 @@ auto close_range_fallback(unsigned int first,
 
 } // namespace
 
+auto close(file_descriptor fd) noexcept -> Result<void>
+{
+    const auto raw = std::move(fd).release();
+    if (UNLIKELY(raw < 0)) {
+        return unexpected{ std::make_error_code(std::errc::bad_file_descriptor) };
+    }
+
+    if (UNLIKELY(::close(raw) < 0)) {
+        return unexpected{ make_error_code(errno) };
+    }
+
+    return { };
+}
+
 auto close_range(unsigned int first,
                  unsigned int last,
                  utils::bitflags<sys::close_range_flag> flags) noexcept -> Result<void>
@@ -132,7 +146,7 @@ auto close_range(unsigned int first,
 auto read(os::file_descriptor_ref fd, utils::span<std::byte> buf) noexcept -> Result<std::size_t>
 {
     while (true) {
-        auto ret = ::read(fd, buf.data(), buf.size());
+        auto ret = ::read(fd.get(), buf.data(), buf.size());
         if (LIKELY(ret >= 0)) {
             return ret;
         }
@@ -149,7 +163,7 @@ auto write(os::file_descriptor_ref fd, utils::span<const std::byte> buf) noexcep
   -> Result<std::size_t>
 {
     while (true) {
-        auto ret = ::write(fd, buf.data(), buf.size());
+        auto ret = ::write(fd.get(), buf.data(), buf.size());
         if (LIKELY(ret >= 0)) {
             return ret;
         }

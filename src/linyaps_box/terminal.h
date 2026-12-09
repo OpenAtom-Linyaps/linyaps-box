@@ -8,7 +8,9 @@
 
 #include <sys/ioctl.h>
 
+#include <filesystem>
 #include <optional>
+#include <utility>
 
 #include <termios.h>
 
@@ -30,9 +32,9 @@ public:
 
     [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(master_); }
 
-    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return master_; }
+    [[nodiscard]] auto fd() const & -> os::file_descriptor_ref { return master_.ref(); }
 
-    [[nodiscard]] auto fd() & noexcept -> os::file_descriptor & { return master_; }
+    [[nodiscard]] auto fd() const && = delete;
 
     auto resize(struct winsize size) -> void;
 
@@ -62,7 +64,9 @@ public:
 
     [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(slave_); }
 
-    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return slave_; }
+    [[nodiscard]] auto fd() const & -> os::file_descriptor_ref { return slave_.ref(); }
+
+    [[nodiscard]] auto fd() const && = delete;
 
     auto set_raw() -> void;
 

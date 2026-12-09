@@ -127,7 +127,7 @@ auto add_ambient_capability(long cap) noexcept -> Result<void>
 
 auto set_control_terminal(os::file_descriptor_ref fd) noexcept -> Result<void>
 {
-    return details::ioctl(fd, TIOCSCTTY, 0).transform([](int) { });
+    return details::ioctl(fd.get(), TIOCSCTTY, 0).transform([](int) { });
 }
 
 [[nodiscard]] auto kill_process(pid_t pid, int signal) noexcept -> Result<void>

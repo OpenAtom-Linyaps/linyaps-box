@@ -4,6 +4,7 @@
 
 #include "linyaps_box/container_ref.h"
 
+#include "linyaps_box/config/oci_config.h"
 #include "linyaps_box/container_monitor.h"
 #include "linyaps_box/infra/process_handle.h"
 #include "linyaps_box/log/logger.h"
@@ -382,12 +383,12 @@ auto exec_parent_process(protocol::parent_message_channel sync,
     // between pid_report and proceed.
     sync.send_proceed();
 
-    auto in = linyaps_box::os::file_descriptor{ STDIN_FILENO, false };
-    auto out = linyaps_box::os::file_descriptor{ STDOUT_FILENO, false };
+    auto in = linyaps_box::os::file_descriptor_ref::borrow(STDIN_FILENO);
+    auto out = linyaps_box::os::file_descriptor_ref::borrow(STDOUT_FILENO);
 
     bool changed{ false };
-    auto in_flags = in.flags();
-    auto out_flags = out.flags();
+    auto in_flags = os::throw_if_error(os::fcntl_getfl(in)).flags();
+    auto out_flags = os::throw_if_error(os::fcntl_getfl(out)).flags();
 
     const auto restore_if_changed = linyaps_box::utils::make_defer([&]() noexcept {
         if (!changed) {
@@ -395,8 +396,8 @@ auto exec_parent_process(protocol::parent_message_channel sync,
         }
 
         try {
-            in.set_flags(in_flags);
-            out.set_flags(out_flags);
+            os::throw_if_error(os::fcntl_setfl(in, in_flags));
+            os::throw_if_error(os::fcntl_setfl(out, out_flags));
         } catch (const std::exception &e) {
             LINYAPS_BOX_LOG_ERROR(
               "failed to restore stdin/stdout flags, some behavior may be unexpected: {}",
@@ -416,8 +417,8 @@ auto exec_parent_process(protocol::parent_message_channel sync,
                                  os::throw_if_error(
                                    external_console_socket->send_fd(master_fd.ref()));
                              } else {
-                                 in.set_nonblock(true);
-                                 out.set_nonblock(true);
+                                 os::throw_if_error(os::set_nonblock(in, true));
+                                 os::throw_if_error(os::set_nonblock(out, true));
                                  changed = true;
 
                                  monitor.enable_io_forwarding(

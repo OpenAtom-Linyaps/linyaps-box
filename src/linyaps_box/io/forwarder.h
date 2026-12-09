@@ -8,6 +8,11 @@
 #include "linyaps_box/io/epoll.h"
 #include "linyaps_box/os/file_describer.h"
 
+#include <cstddef>
+#include <cstdio>
+#include <functional>
+#include <optional>
+
 namespace linyaps_box::io {
 
 class Forwarder
@@ -22,13 +27,13 @@ public:
 
     ~Forwarder() noexcept;
 
-    auto set_src(const os::file_descriptor &src) -> void;
+    auto set_src(os::file_descriptor_ref src) -> void;
 
-    [[nodiscard]] auto src() const noexcept -> const os::file_descriptor & { return *src_.fd; }
+    [[nodiscard]] auto src() const noexcept -> os::file_descriptor_ref { return *src_.fd; }
 
-    auto set_dst(const os::file_descriptor &dst) -> void;
+    auto set_dst(os::file_descriptor_ref dst) -> void;
 
-    [[nodiscard]] auto dst() const noexcept -> const os::file_descriptor & { return *dst_.fd; }
+    [[nodiscard]] auto dst() const noexcept -> os::file_descriptor_ref { return *dst_.fd; }
 
     auto mark_src_eof() noexcept -> void { src_eof = true; }
 
@@ -46,7 +51,7 @@ public:
 private:
     struct FdContext
     {
-        const os::file_descriptor *fd{ nullptr };
+        std::optional<os::file_descriptor_ref> fd;
         bool pollable{ false };
     };
 

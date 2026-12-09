@@ -13,12 +13,14 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <sys/socket.h>
 
@@ -161,7 +163,7 @@ TEST(EventLoop, ReportsHangupAndAllowsBufferedDataToDrain)
 
     target.bind(loop, pipe[0], io_interest::read);
     send_byte(pipe[1]);
-    pipe[1].close();
+    os::throw_if_error(os::close(std::move(pipe[1])));
 
     run_until(loop, [&] {
         return target.calls != 0;
@@ -295,9 +297,10 @@ TEST(EventLoop, CoalescesReadinessAndContinuation)
 TEST(EventLoop, RegistrationGrowthAndSelfCancellationKeepTargetStable)
 {
     auto pipe = pipe_pair();
-    std::array<std::array<Fd, 2>, 32> other_pipes;
-    for (auto &pair : other_pipes) {
-        pair = pipe_pair();
+    std::vector<std::array<Fd, 2>> other_pipes;
+    other_pipes.reserve(32);
+    for (std::size_t i = 0; i < 32; ++i) {
+        other_pipes.push_back(pipe_pair());
     }
 
     Loop loop;
@@ -467,8 +470,10 @@ TEST(EventLoop, WatchReportsKernelErrorInsteadOfThrowing)
 {
     Loop loop;
     handler target;
-    const auto result =
-      loop.watch<&handler::on_event>(os::file_descriptor_ref{ }, io_interest::read, target);
+    const auto result = loop.watch<&handler::on_event>(
+      os::file_descriptor_ref::borrow(std::numeric_limits<int>::max()),
+      io_interest::read,
+      target);
 
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error(), std::errc::bad_file_descriptor);
@@ -495,7 +500,7 @@ TEST(EventLoop, UpdateAfterCloseKeepsLoopUsable)
     handler target;
     target.bind(loop, pipe[0], io_interest::read);
 
-    pipe[0].close();
+    os::throw_if_error(os::close(std::move(pipe[0])));
 
     // The kernel registration is already gone, the desired state is reached.
     EXPECT_FALSE(target.watch.update({ }));
@@ -762,9 +767,10 @@ TEST(EventLoop, RepeatedContinuationsAllowEveryWatcherToMakeProgress)
 {
     constexpr std::size_t count = 64;
     constexpr unsigned rounds = 64;
-    std::array<std::array<Fd, 2>, count> pipes;
-    for (auto &pair : pipes) {
-        pair = pipe_pair();
+    std::vector<std::array<Fd, 2>> pipes;
+    pipes.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        pipes.push_back(pipe_pair());
     }
 
     Loop loop;

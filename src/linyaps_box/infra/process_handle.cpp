@@ -189,11 +189,19 @@ auto process_handle::open(pid_t pid) -> os::Result<process_handle>
 
 auto process_handle::status() const noexcept -> os::Result<process_stat>
 {
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ make_error_code(EBADF) };
+    }
+
     return read_stat_through(proc_fd_.ref());
 }
 
 auto process_handle::send_signal(int sig) noexcept -> os::Result<void>
 {
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ make_error_code(EBADF) };
+    }
+
     if (pidfd_.has_value()) {
         auto sent = os::pidfd_send_signal(pidfd_->ref(), sig);
         if (UNLIKELY(!sent)) {

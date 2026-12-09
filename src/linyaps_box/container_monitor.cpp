@@ -6,6 +6,7 @@
 
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h"
+#include "linyaps_box/os/io.h"
 #include "linyaps_box/os/process.h"
 #include "linyaps_box/os/signal.h"
 #include "linyaps_box/os/termios.h"
@@ -26,13 +27,13 @@ auto detect_host_tty() -> std::optional<terminal_slave>
     LINYAPS_BOX_LOG_DEBUG("detect host available tty");
 
     for (const auto io : { STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO }) {
-        os::file_descriptor fd{ io, false };
+        const auto fd = os::file_descriptor_ref::borrow(io);
         const auto ret = os::isatty(fd);
         if (UNLIKELY(!ret)) {
             continue;
         }
 
-        return terminal_slave{ std::move(fd) };
+        return terminal_slave{ os::throw_if_error(os::fcntl_dupfd_cloexec(fd, 0)) };
     }
 
     auto tty_res =
@@ -101,7 +102,7 @@ auto container_monitor::enable_signal_forwarding() -> void
         }
     }
 
-    const auto signalfd_pollable = epoll.add(signal_fd, EPOLLIN);
+    const auto signalfd_pollable = epoll.add(*signal_fd, EPOLLIN);
     if (!UNLIKELY(signalfd_pollable)) {
         throw std::runtime_error("failed to add signalfd to epoll");
     }
@@ -110,16 +111,17 @@ auto container_monitor::enable_signal_forwarding() -> void
 auto container_monitor::handle_signals() -> void
 {
     while (true) {
-        struct signalfd_siginfo info{ };
-        auto [istatus, bytes_read] = signal_fd.read(info);
+        struct signalfd_siginfo info; // NOLINT
+        auto result = os::read(*signal_fd, utils::as_writable_bytes(utils::span{ &info, 1 }));
+        if (!result) {
+            if (result.error() == std::errc::resource_unavailable_try_again) {
+                break;
+            }
 
-        if (istatus == os::IOStatus::TryAgain) {
-            break;
+            throw std::system_error(result.error(), "read signalfd");
         }
 
-        if (istatus != os::IOStatus::Success) {
-            throw std::runtime_error("failed to read signalfd");
-        }
+        assert(result.value() == sizeof(info));
 
         switch (info.ssi_signo) {
         case SIGCHLD: {
@@ -172,8 +174,8 @@ auto container_monitor::kill_child() noexcept -> int
 }
 
 auto container_monitor::enable_io_forwarding(terminal_master pty,
-                                             const linyaps_box::os::file_descriptor &in,
-                                             const linyaps_box::os::file_descriptor &out,
+                                             os::file_descriptor_ref in,
+                                             os::file_descriptor_ref out,
                                              bool mirror_host_size) -> void
 {
     host_tty = detect_host_tty();
@@ -193,9 +195,8 @@ auto container_monitor::enable_io_forwarding(terminal_master pty,
     // The PTY master fd is used bidirectionally: we write stdin into it AND
     // read its output back to stdout.  epoll needs two independent fd
     // registrations, so we duplicate the master fd here.
-    master->fd().set_nonblock(true);
-    master_out = master.value().fd().duplicate();
-    master_out->set_nonblock(true);
+    os::throw_if_error(os::set_nonblock(master->fd(), true));
+    master_out = os::throw_if_error(os::fcntl_dupfd_cloexec(master->fd(), 0));
 
     // Linux TTY buffer is hardcoded to 4K (N_TTY_BUF_SIZE). Using an 8K buffer
     // allows draining it in one shot and avoiding a redundant read() returning EAGAIN.
@@ -239,7 +240,7 @@ auto container_monitor::wait_container_exit() -> int
         // Handle signals before data forwarding to keep latency low.
         const auto *triggered_signal = std::find_if(events.cbegin(),
                                                     events.cend(),
-                                                    [signal_fd = signal_fd.get()](const auto &e) {
+                                                    [signal_fd = signal_fd->get()](const auto &e) {
                                                         return e.data.fd == signal_fd;
                                                     });
 
@@ -260,7 +261,7 @@ auto container_monitor::wait_container_exit() -> int
         }
 
         for (const auto &ev : events) {
-            if (ev.data.fd == signal_fd.get()) {
+            if (ev.data.fd == signal_fd->get()) {
                 continue;
             }
             handle_fd_error(ev, in_fwd, out_fwd);

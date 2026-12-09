@@ -8,6 +8,8 @@
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
 
+#include <cstdint>
+
 #include <sys/mman.h>
 
 namespace linyaps_box::os {

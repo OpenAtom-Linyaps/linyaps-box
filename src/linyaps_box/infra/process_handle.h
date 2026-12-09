@@ -7,8 +7,12 @@
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
+
+#include <sys/types.h>
 
 namespace linyaps_box::infra {
 
@@ -78,13 +82,17 @@ class process_handle
 public:
     [[nodiscard]] static auto open(pid_t pid) -> os::Result<process_handle>;
 
+    [[nodiscard]] auto valid() const noexcept -> bool { return proc_fd_.valid(); }
+
     [[nodiscard]] auto status() const noexcept -> os::Result<process_stat>;
 
     auto send_signal(int sig) noexcept -> os::Result<void>;
 
     [[nodiscard]] auto pid() const noexcept -> pid_t { return pid_; }
 
-    [[nodiscard]] auto fd() const noexcept -> os::file_descriptor_ref { return proc_fd_.ref(); }
+    [[nodiscard]] auto fd() const & -> os::file_descriptor_ref { return proc_fd_.ref(); }
+
+    auto fd() const && = delete;
 
     process_handle(const process_handle &) = delete;
     auto operator=(const process_handle &) -> process_handle & = delete;

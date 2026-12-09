@@ -10,6 +10,8 @@
 #include "linyaps_box/os/pty.h"
 #include "linyaps_box/os/termios.h"
 
+#include <unistd.h>
+
 // for NAME_MAX
 #include <climits> // IWYU pragma: keep
 
@@ -66,9 +68,9 @@ terminal_slave &terminal_slave::operator=(terminal_slave &&other) noexcept
 auto terminal_slave::setup_stdio() -> void
 {
     LINYAPS_BOX_LOG_DEBUG("Setup stdio");
-    slave_.duplicate_to(STDIN_FILENO, 0);
-    slave_.duplicate_to(STDOUT_FILENO, 0);
-    slave_.duplicate_to(STDERR_FILENO, 0);
+    os::throw_if_error(os::dup3(slave_, os::file_descriptor_ref::borrow(STDIN_FILENO)));
+    os::throw_if_error(os::dup3(slave_, os::file_descriptor_ref::borrow(STDOUT_FILENO)));
+    os::throw_if_error(os::dup3(slave_, os::file_descriptor_ref::borrow(STDERR_FILENO)));
     std::ignore = os::set_control_terminal(slave_);
 }
 

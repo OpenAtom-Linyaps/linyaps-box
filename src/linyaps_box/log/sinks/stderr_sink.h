@@ -27,7 +27,7 @@ public:
     auto log(fmt::memory_buffer &buf, const log_context &ctx) const noexcept -> void final;
 
 private:
-    os::file_descriptor stderr_fd;
+    os::file_descriptor_ref stderr_fd;
     output_format format_;
     bool color;
 };

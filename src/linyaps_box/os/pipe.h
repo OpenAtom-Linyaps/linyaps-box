@@ -8,13 +8,15 @@
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
 
+#include <cstdint>
+
 #include <fcntl.h>
 #include <unistd.h>
 
 namespace linyaps_box::os {
 
 namespace sys {
-enum class pipe_flags : uint32_t {
+enum class pipe_flags : std::uint32_t {
     none = 0,
     cloexec = O_CLOEXEC,
     nonblock = O_NONBLOCK,

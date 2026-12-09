@@ -15,6 +15,10 @@
 #include <fmt/std.h>
 #include <nlohmann/json.hpp>
 
+#include <optional>
+
+#include <unistd.h>
+
 namespace {
 
 void atomic_write(const std::filesystem::path &path, std::string_view content)
@@ -31,7 +35,7 @@ void atomic_write(const std::filesystem::path &path, std::string_view content)
     int max_retries{ 7 };
 
     std::string temp_name(".tmp-XXXXXX");
-    file_descriptor fd;
+    std::optional<file_descriptor> fd;
     for (; max_retries >= 0; --max_retries) {
         temp_name.replace(5, 6, gen_random_string(6));
         const auto temp_path = dir / temp_name;
@@ -61,9 +65,9 @@ void atomic_write(const std::filesystem::path &path, std::string_view content)
         std::ignore = unlinkat(dirfd, temp_name);
     });
 
-    throw_if_error(linyaps_box::io::write_all(fd, as_bytes(span(content))));
+    throw_if_error(linyaps_box::io::write_all(*fd, as_bytes(span(content))));
 
-    if (::fsync(fd.get()) != 0) {
+    if (::fsync(fd->get()) != 0) {
         LINYAPS_BOX_LOG_WARN("fsync failed for status file: {}",
                              std::generic_category().message(errno));
     }
@@ -71,7 +75,7 @@ void atomic_write(const std::filesystem::path &path, std::string_view content)
     const auto ref = dirfd.ref();
     throw_if_error(renameat2(ref, temp_name, ref, path.filename(), sys::rename_flag::none));
 
-    if (::fsync(ref) != 0) {
+    if (::fsync(ref.get()) != 0) {
         LINYAPS_BOX_LOG_WARN("fsync failed for status directory: {}",
                              std::generic_category().message(errno));
     }

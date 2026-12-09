@@ -4,6 +4,7 @@
 
 #include "linyaps_box/log/sinks/stderr_sink.h"
 
+#include "linyaps_box/io/stream.h"
 #include "linyaps_box/log/formatter.h"
 #include "linyaps_box/os/termios.h"
 #include "linyaps_box/utils/span.h"
@@ -11,10 +12,12 @@
 #include <fmt/color.h>
 #include <fmt/format.h>
 
+#include <unistd.h>
+
 namespace linyaps_box::log {
 
 stderr_sink::stderr_sink([[maybe_unused]] stderr_spec spec, output_format fmt) noexcept
-    : stderr_fd(STDERR_FILENO, false)
+    : stderr_fd(os::file_descriptor_ref::borrow(STDERR_FILENO))
     , format_(fmt)
     , color(os::isatty(stderr_fd))
 {
@@ -48,7 +51,7 @@ try {
     format_log(buf, ctx, format_, style);
 
     const auto bytes = utils::as_bytes(utils::span(buf.data(), buf.size()));
-    std::ignore = stderr_fd.write_span(bytes);
+    std::ignore = io::write_all(stderr_fd, bytes);
 } catch (...) { // NOLINT
     // swallow
 }

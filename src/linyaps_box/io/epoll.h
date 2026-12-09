@@ -5,7 +5,6 @@
 #pragma once
 
 #include "linyaps_box/os/file_describer.h"
-#include "linyaps_box/utils/epoll.h"
 #include "linyaps_box/utils/span.h"
 
 #include <sys/epoll.h>
@@ -29,11 +28,11 @@ public:
     Epoll &operator=(Epoll &&) = default;
 
     // false if fd doesn't support epoll
-    [[nodiscard]] auto add(const os::file_descriptor &fd, uint32_t events) -> bool;
+    [[nodiscard]] auto add(os::file_descriptor_ref fd, uint32_t events) -> bool;
 
-    auto modify(const os::file_descriptor &fd, uint32_t events) -> void;
+    auto modify(os::file_descriptor_ref fd, uint32_t events) -> void;
 
-    auto remove(const os::file_descriptor &fd) -> void;
+    auto remove(os::file_descriptor_ref fd) -> void;
 
     auto wait(int timeout) -> utils::span<const struct epoll_event>;
 

@@ -18,7 +18,7 @@ Epoll::Epoll(bool close_on_exec)
 {
 }
 
-auto Epoll::add(const os::file_descriptor &fd, uint32_t events) -> bool
+auto Epoll::add(os::file_descriptor_ref fd, uint32_t events) -> bool
 {
     struct epoll_event event{ };
     event.events = events;
@@ -37,7 +37,7 @@ auto Epoll::add(const os::file_descriptor &fd, uint32_t events) -> bool
     return true;
 }
 
-void Epoll::modify(const os::file_descriptor &fd, uint32_t events)
+void Epoll::modify(os::file_descriptor_ref fd, uint32_t events)
 {
     struct epoll_event event{ };
     event.events = events;
@@ -46,7 +46,7 @@ void Epoll::modify(const os::file_descriptor &fd, uint32_t events)
     utils::epoll_ctl(epoll_fd, utils::epoll_operation::modify, fd, &event);
 }
 
-void Epoll::remove(const os::file_descriptor &fd)
+void Epoll::remove(os::file_descriptor_ref fd)
 {
     utils::epoll_ctl(epoll_fd, linyaps_box::utils::epoll_operation::remove, fd, nullptr);
 }

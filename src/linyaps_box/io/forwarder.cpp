@@ -5,6 +5,8 @@
 #include "linyaps_box/io/forwarder.h"
 
 #include "linyaps_box/log/macro.h"
+#include "linyaps_box/os/io.h"
+#include "linyaps_box/utils/utils.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -19,9 +21,9 @@ Forwarder::Forwarder(Epoll &poller, std::size_t buffer_size)
 {
 }
 
-auto Forwarder::set_src(const os::file_descriptor &src) -> void
+auto Forwarder::set_src(os::file_descriptor_ref src) -> void
 {
-    src_.fd = &src;
+    src_.fd = src;
     const auto ev = EPOLLIN | EPOLLET;
 
     src_.pollable = poller.get().add(*src_.fd, ev);
@@ -29,9 +31,9 @@ auto Forwarder::set_src(const os::file_descriptor &src) -> void
     LINYAPS_BOX_LOG_DEBUG("Forwarder: Source fd: {}, pollable: {}", src_.fd->get(), src_.pollable);
 }
 
-auto Forwarder::set_dst(const os::file_descriptor &dst) -> void
+auto Forwarder::set_dst(os::file_descriptor_ref dst) -> void
 {
-    dst_.fd = &dst;
+    dst_.fd = dst;
     const uint32_t ev = EPOLLOUT | EPOLLET;
 
     dst_.pollable = poller.get().add(*dst_.fd, ev);
@@ -78,17 +80,24 @@ auto Forwarder::pull(std::size_t &bytes_quota) -> bool
         auto *ptr = rb->get_write_ptr();
         const utils::span<std::byte> span(ptr, rb->free_space());
 
-        auto [status, bytes_read] = src_.fd->read_span(span);
-        if (status == os::IOStatus::TryAgain) {
-            return true;
-        }
+        const auto result = os::read(*src_.fd, span);
+        if (!result) {
+            if (result.error() == std::errc::resource_unavailable_try_again) {
+                return true;
+            }
 
-        if (status != os::IOStatus::Success) {
+            if (UNLIKELY(result.error() != std::errc::io_error
+                         && result.error() != std::errc::connection_reset)) {
+                throw std::system_error(result.error(), "forwarder read");
+            }
+
             mark_src_eof();
             break;
         }
 
+        const auto bytes_read = *result;
         if (bytes_read == 0) {
+            mark_src_eof();
             break;
         }
 
@@ -114,17 +123,25 @@ auto Forwarder::push(std::size_t &bytes_quota) -> bool
         auto *ptr = rb->get_read_ptr();
         const utils::span<const std::byte> span(ptr, rb->size());
 
-        auto [status, bytes_written] = dst_.fd->write_span(span);
-        if (status == os::IOStatus::TryAgain) {
-            return true;
-        }
+        const auto result = os::write(*dst_.fd, span);
+        if (!result) {
+            if (result.error() == std::errc::resource_unavailable_try_again) {
+                return true;
+            }
 
-        if (status != os::IOStatus::Success) {
+            if (UNLIKELY(result.error() != std::errc::broken_pipe
+                         && result.error() != std::errc::connection_reset
+                         && result.error() != std::errc::not_connected
+                         && result.error() != std::errc::io_error)) {
+                throw std::system_error(result.error(), "forwarder write");
+            }
+
             mark_dst_failed();
             rb->clear();
             return true;
         }
 
+        const auto bytes_written = *result;
         if (bytes_written == 0) {
             break;
         }
@@ -140,7 +157,7 @@ auto Forwarder::push(std::size_t &bytes_quota) -> bool
 Forwarder::~Forwarder() noexcept
 {
     try {
-        if (src_.fd != nullptr && src_.pollable) {
+        if (src_.fd.has_value() && src_.pollable) {
             this->poller.get().remove(*src_.fd);
         }
     } catch (const std::exception &e) {
@@ -150,7 +167,7 @@ Forwarder::~Forwarder() noexcept
     }
 
     try {
-        if (dst_.fd != nullptr && dst_.pollable) {
+        if (dst_.fd.has_value() && dst_.pollable) {
             this->poller.get().remove(*dst_.fd);
         }
     } catch (const std::exception &e) {

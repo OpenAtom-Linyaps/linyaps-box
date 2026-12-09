@@ -15,7 +15,8 @@ auto mmap(void *ptr,
           os::file_descriptor_ref fd,
           off_t offset) noexcept -> Result<void *>
 {
-    auto *ret = ::mmap(ptr, length, prots.to_raw(), static_cast<int>(maps.to_raw()), fd, offset);
+    auto *ret =
+      ::mmap(ptr, length, prots.to_raw(), static_cast<int>(maps.to_raw()), fd.get(), offset);
     if (UNLIKELY(ret == MAP_FAILED)) {
         return unexpected{ make_error_code(errno) };
     }

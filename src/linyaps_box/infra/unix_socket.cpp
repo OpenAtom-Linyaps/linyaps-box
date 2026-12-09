@@ -32,20 +32,52 @@ unix_socket unix_socket::connect(const std::filesystem::path &path)
     return unix_socket{ std::move(fd) };
 }
 
+auto unix_socket::fd() const & -> os::file_descriptor_ref
+{
+    if (UNLIKELY(!valid())) {
+        throw std::logic_error("cannot borrow an empty Unix socket");
+    }
+    return fd_->ref();
+}
+
+auto unix_socket::release() && noexcept -> int
+{
+
+    if (!fd_) {
+        return -1;
+    }
+
+    const auto fd = std::move(*fd_).release();
+    fd_.reset();
+    return fd;
+}
+
 auto unix_socket::send(utils::span<const std::byte> data) const -> os::Result<std::size_t>
 {
-    return os::send(fd_.ref(), data);
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ os::make_error_code(EBADF) };
+    }
+
+    return os::send(fd(), data);
 }
 
 auto unix_socket::recv(utils::span<std::byte> buf, utils::bitflags<os::sys::recv_flag> flags) const
   -> os::Result<std::size_t>
 {
-    return os::recv(fd_.ref(), buf, flags);
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ os::make_error_code(EBADF) };
+    }
+
+    return os::recv(fd(), buf, flags);
 }
 
 auto unix_socket::send_fd(os::file_descriptor_ref fd) const -> os::Result<void>
 {
-    LINYAPS_BOX_LOG_DEBUG("Send fd {} to socket {}", fd.get(), fd_.get());
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ os::make_error_code(EBADF) };
+    }
+
+    LINYAPS_BOX_LOG_DEBUG("Send fd {} to socket {}", fd.get(), this->fd().get());
     std::byte placeholder{ };
     auto ret = send_data_with_fds(utils::span(&placeholder, 1), utils::span(&fd, 1));
     if (!ret) {
@@ -76,12 +108,14 @@ auto unix_socket::recv_fd() const -> os::file_descriptor
     return std::move(fds.front());
 }
 
-// TODO: after removing file_descriptor::auto_close, change this parameter to
-// span<const file_descriptor> (see unix_socket.h).
 auto unix_socket::send_data_with_fds(utils::span<const std::byte> data,
                                      utils::span<const os::file_descriptor_ref> fds) const
   -> os::Result<std::size_t>
 {
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ os::make_error_code(EBADF) };
+    }
+
     if (UNLIKELY(fds.size() > kMaxScmFds)) {
         throw std::logic_error("too many fds to send at once");
     }
@@ -93,7 +127,7 @@ auto unix_socket::send_data_with_fds(utils::span<const std::byte> data,
     LINYAPS_BOX_LOG_DEBUG("Send {} fd(s) with {} data bytes to socket {}",
                           fds.size(),
                           data.size(),
-                          fd_.get());
+                          this->fd().get());
 
     std::array<std::byte, os::sys::cmsg::buffer_size(os::sys::cmsg::rights{ kMaxScmFds })>
       ctrl_buf{ };
@@ -103,18 +137,22 @@ auto unix_socket::send_data_with_fds(utils::span<const std::byte> data,
     }
 
     const os::io_slice iov{ data };
-    return os::sendmsg(fd_.ref(), iov, writer);
+    return os::sendmsg(fd(), iov, writer);
 }
 
 auto unix_socket::recv_data_with_fds(utils::span<std::byte> data) const -> os::Result<recv_result>
 {
+    if (UNLIKELY(!valid())) {
+        return os::unexpected{ os::make_error_code(EBADF) };
+    }
+
     std::array<std::byte, os::sys::cmsg::buffer_size(os::sys::cmsg::rights{ kMaxScmFds })>
       ctrl_buf{ };
 
     const os::ancillary_buffer control{ utils::span<std::byte>{ ctrl_buf } };
 
     const os::mutable_io_slice iov{ data };
-    auto result = os::recvmsg(fd_.ref(), iov, control, os::sys::recv_flag::cmsg_cloexec);
+    auto result = os::recvmsg(fd(), iov, control, os::sys::recv_flag::cmsg_cloexec);
     if (UNLIKELY(!result)) {
         return os::unexpected(result.error());
     }

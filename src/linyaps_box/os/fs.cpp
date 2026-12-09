@@ -121,6 +121,70 @@ auto open_option::from_raw(unsigned int raw) noexcept -> Result<open_option>
 }
 } // namespace sys
 
+auto dirfd::adopt(file_descriptor handle) noexcept -> Result<dirfd>
+{
+    if (UNLIKELY(!handle.valid())) {
+        return unexpected{ make_error_code(EBADF) };
+    }
+
+    const auto st = fstat(handle.ref());
+    if (UNLIKELY(!st)) {
+        return unexpected{ st.error() };
+    }
+
+    if (UNLIKELY(!S_ISDIR(st->st_mode))) {
+        return unexpected{ make_error_code(ENOTDIR) };
+    }
+
+    return dirfd{ std::move(handle), trusted_tag{ } };
+}
+
+auto dirfd::duplicate(file_descriptor_ref handle) noexcept -> Result<dirfd>
+{
+    auto copied = fcntl_dupfd_cloexec(handle, 0);
+    if (UNLIKELY(!copied)) {
+        return unexpected{ copied.error() };
+    }
+
+    return adopt(std::move(*copied));
+}
+
+auto open_dir(at_base base,
+              const std::filesystem::path &path,
+              directory_mode mode,
+              symlink_mode symlinks) noexcept -> Result<dirfd>
+{
+    sys::access_mode access; // NOLINT
+    switch (mode) {
+    case directory_mode::lookup:
+        access = sys::access_mode::path;
+        break;
+    case directory_mode::read_only:
+        access = sys::access_mode::read_only;
+        break;
+    default:
+        return unexpected{ make_error_code(EINVAL) };
+    }
+
+    auto flags = sys::open_flag::directory | sys::open_flag::cloexec;
+    switch (symlinks) {
+    case symlink_mode::follow:
+        break;
+    case symlink_mode::no_follow:
+        flags |= sys::open_flag::no_follow;
+        break;
+    default:
+        return unexpected{ make_error_code(EINVAL) };
+    }
+
+    auto handle = openat(base, path, { flags, access });
+    if (UNLIKELY(!handle)) {
+        return unexpected{ handle.error() };
+    }
+
+    return dirfd{ std::move(*handle), dirfd::trusted_tag{ } };
+}
+
 auto open(const std::filesystem::path &path,
           sys::open_option opt,
           std::filesystem::perms perm) noexcept -> Result<os::file_descriptor>
@@ -140,13 +204,13 @@ auto open(const std::filesystem::path &path,
     }
 }
 
-auto openat(os::file_descriptor_ref dirfd,
+auto openat(at_base dirfd,
             const std::filesystem::path &path,
             sys::open_option opt,
             std::filesystem::perms perm) noexcept -> Result<os::file_descriptor>
 {
     while (true) {
-        const auto fd = ::openat(dirfd,
+        const auto fd = ::openat(dirfd.get(),
                                  path.c_str(),
                                  static_cast<int>(opt.to_native()),
                                  static_cast<mode_t>(perm));
@@ -179,9 +243,8 @@ static_assert((sys::open_how{ sys::open_option{ sys::open_flag::none, sys::acces
               "O_PATH must not carry O_LARGEFILE (openat2 rejects it with EINVAL)");
 #endif
 
-auto openat2(os::file_descriptor_ref dirfd,
-             const std::filesystem::path &path,
-             const sys::open_how &how) noexcept -> Result<os::file_descriptor>
+auto openat2(at_base dirfd, const std::filesystem::path &path, const sys::open_how &how) noexcept
+  -> Result<os::file_descriptor>
 {
     struct
     {
@@ -194,6 +257,14 @@ auto openat2(os::file_descriptor_ref dirfd,
         how.resolve.to_raw(),
     };
 
+    constexpr auto scoped_resolve = sys::openat2_resolve::in_root | sys::openat2_resolve::beneath;
+
+    // EAGAIN can be produced spuriously by concurrent renames or mount changes
+    // anywhere on the system. libpathrs, runc and crun all use a budget of 128
+    // attempts, so keep the same order of magnitude and a hard bound.
+    constexpr unsigned max_eagain_retries = 128;
+    auto eagain_retries_left = max_eagain_retries;
+
     while (true) {
         const auto fd = static_cast<int>(::syscall(nr_openat2,
                                                    dirfd.get(),
@@ -204,12 +275,34 @@ auto openat2(os::file_descriptor_ref dirfd,
             return os::file_descriptor{ fd };
         }
 
-        if (errno == EINTR || errno == EAGAIN) {
+        const int error = errno;
+        if (error == EINTR) {
             continue;
         }
 
-        return unexpected{ make_error_code(errno) };
+        // O_NONBLOCK can signal a conflicting file lease, preserve it for the
+        // caller instead of retrying.
+        if (error == EAGAIN && eagain_retries_left > 0 && how.resolve.intersects(scoped_resolve)
+            && !how.opt.flags().contains(sys::open_flag::non_block)) {
+            --eagain_retries_left;
+            continue;
+        }
+
+        return unexpected{ make_error_code(error) };
     }
+}
+
+auto probe_openat2() noexcept -> bool
+{
+    // Make a minimal probe, an absolute path ignores the base and does not
+    // depend on cwd access or permissions. O_PATH requires no read permission.
+    constexpr sys::open_how probe_options{
+        { sys::open_flag::cloexec, sys::access_mode::path },
+        std::filesystem::perms::none,
+        sys::openat2_resolve::no_magic_links | sys::openat2_resolve::in_root,
+    };
+
+    return openat2(at_base::cwd(), "/", probe_options).has_value();
 }
 
 auto directory_reader::next() noexcept -> Result<std::optional<dir_entry_view>>
@@ -247,22 +340,21 @@ auto directory_reader::next() noexcept -> Result<std::optional<dir_entry_view>>
     return dir_entry_view{ name_ptr, raw.d_ino, to_dir_entry_file_type(raw.d_type) };
 }
 
-auto unlinkat(os::file_descriptor_ref dirfd,
+auto unlinkat(at_base dirfd,
               const std::filesystem::path &path,
               utils::bitflags<sys::at_flag> flags) noexcept -> Result<void>
 {
-    if (UNLIKELY(::unlinkat(dirfd, path.c_str(), flags.to_raw()) < 0)) {
+    if (UNLIKELY(::unlinkat(dirfd.get(), path.c_str(), flags.to_raw()) < 0)) {
         return unexpected{ make_error_code(errno) };
     }
 
     return { };
 }
 
-auto mkdirat(os::file_descriptor_ref dirfd,
-             const std::filesystem::path &path,
-             std::filesystem::perms perm) noexcept -> Result<void>
+auto mkdirat(at_base dirfd, const std::filesystem::path &path, std::filesystem::perms perm) noexcept
+  -> Result<void>
 {
-    if (UNLIKELY(::mkdirat(dirfd, path.c_str(), static_cast<mode_t>(perm)) < 0)) {
+    if (UNLIKELY(::mkdirat(dirfd.get(), path.c_str(), static_cast<mode_t>(perm)) < 0)) {
         return unexpected{ make_error_code(errno) };
     }
 
@@ -270,23 +362,27 @@ auto mkdirat(os::file_descriptor_ref dirfd,
 }
 
 auto symlinkat(const std::filesystem::path &target,
-               os::file_descriptor_ref newdirfd,
+               at_base newdirfd,
                const std::filesystem::path &linkpath) noexcept -> Result<void>
 {
-    if (UNLIKELY(::symlinkat(target.c_str(), newdirfd, linkpath.c_str()) < 0)) {
+    if (UNLIKELY(::symlinkat(target.c_str(), newdirfd.get(), linkpath.c_str()) < 0)) {
         return unexpected{ make_error_code(errno) };
     }
 
     return { };
 }
 
-auto renameat2(os::file_descriptor_ref olddirfd,
+auto renameat2(at_base olddirfd,
                const std::filesystem::path &oldpath,
-               os::file_descriptor_ref newdirfd,
+               at_base newdirfd,
                const std::filesystem::path &newpath,
                utils::bitflags<sys::rename_flag> flags) noexcept -> Result<void>
 {
-    if (UNLIKELY(::renameat2(olddirfd, oldpath.c_str(), newdirfd, newpath.c_str(), flags.to_raw())
+    if (UNLIKELY(::renameat2(olddirfd.get(),
+                             oldpath.c_str(),
+                             newdirfd.get(),
+                             newpath.c_str(),
+                             flags.to_raw())
                  < 0)) {
 
         return unexpected{ make_error_code(errno) };
@@ -298,7 +394,7 @@ auto renameat2(os::file_descriptor_ref olddirfd,
 auto fstat(os::file_descriptor_ref fd) noexcept -> Result<struct stat>
 {
     struct stat st{ };
-    if (UNLIKELY(::fstat(fd, &st) < 0)) {
+    if (UNLIKELY(::fstat(fd.get(), &st) < 0)) {
 
         return unexpected{ make_error_code(errno) };
     }
@@ -306,12 +402,12 @@ auto fstat(os::file_descriptor_ref fd) noexcept -> Result<struct stat>
     return st;
 }
 
-auto fstatat(os::file_descriptor_ref dirfd,
+auto fstatat(at_base dirfd,
              const std::filesystem::path &path,
              utils::bitflags<sys::at_flag> flags) noexcept -> Result<struct stat>
 {
     struct stat st{ };
-    if (UNLIKELY(::fstatat(dirfd, path.c_str(), &st, flags.to_raw()) < 0)) {
+    if (UNLIKELY(::fstatat(dirfd.get(), path.c_str(), &st, flags.to_raw()) < 0)) {
 
         return unexpected{ make_error_code(errno) };
     }
@@ -319,26 +415,25 @@ auto fstatat(os::file_descriptor_ref dirfd,
     return st;
 }
 
-auto statx(os::file_descriptor_ref fd,
+auto statx(at_base fd,
            const std::filesystem::path &path,
            utils::bitflags<sys::at_flag> flags,
            utils::bitflags<sys::statx_flag> mask) noexcept -> Result<struct statx>
 {
     struct statx stx{ };
-    if (UNLIKELY(::statx(fd, path.c_str(), flags.to_raw(), mask.to_raw(), &stx) == -1)) {
+    if (UNLIKELY(::statx(fd.get(), path.c_str(), flags.to_raw(), mask.to_raw(), &stx) == -1)) {
         return unexpected{ make_error_code(errno) };
     }
 
     return stx;
 }
 
-auto readlinkat(os::file_descriptor_ref dirfd,
-                const std::filesystem::path &path,
-                std::size_t hint) noexcept -> Result<std::string>
+auto readlinkat(at_base dirfd, const std::filesystem::path &path, std::size_t hint) noexcept
+  -> Result<std::string>
 {
     if (hint < 256) {
         std::array<char, 256> stack_buf; // NOLINT
-        const auto n = ::readlinkat(dirfd, path.c_str(), stack_buf.data(), stack_buf.size());
+        const auto n = ::readlinkat(dirfd.get(), path.c_str(), stack_buf.data(), stack_buf.size());
         if (LIKELY(n >= 0 && static_cast<std::size_t>(n) < stack_buf.size())) {
             stack_buf[n] = 0;
 
@@ -355,7 +450,7 @@ auto readlinkat(os::file_descriptor_ref dirfd,
     while (true) {
         buf.resize(cap);
 
-        const auto n = ::readlinkat(dirfd, path.c_str(), buf.data(), cap);
+        const auto n = ::readlinkat(dirfd.get(), path.c_str(), buf.data(), cap);
         if (UNLIKELY(n < 0)) {
             return unexpected{ make_error_code(errno) };
         }
@@ -373,7 +468,7 @@ auto readlinkat(os::file_descriptor_ref dirfd,
     }
 }
 
-auto mknodat(os::file_descriptor_ref dirfd,
+auto mknodat(at_base dirfd,
              const std::filesystem::path &path,
              std::filesystem::file_type type,
              std::filesystem::perms perm,
@@ -405,7 +500,7 @@ auto mknodat(os::file_descriptor_ref dirfd,
     }
 
     const mode_t mode = type_mask | static_cast<mode_t>(perm);
-    if (UNLIKELY(::mknodat(dirfd, path.c_str(), mode, dev) < 0)) {
+    if (UNLIKELY(::mknodat(dirfd.get(), path.c_str(), mode, dev) < 0)) {
 
         return unexpected{ make_error_code(errno) };
     }
@@ -413,24 +508,57 @@ auto mknodat(os::file_descriptor_ref dirfd,
     return { };
 }
 
-auto linkat(os::file_descriptor_ref olddirfd,
+auto linkat(at_base olddirfd,
             const std::filesystem::path &oldpath,
-            os::file_descriptor_ref newdirfd,
+            at_base newdirfd,
             const std::filesystem::path &newpath,
             utils::bitflags<sys::at_flag> flags) noexcept -> Result<void>
 {
-    if (UNLIKELY(::linkat(olddirfd, oldpath.c_str(), newdirfd, newpath.c_str(), flags.to_raw())
-                 < 0)) {
+    if (UNLIKELY(
+          ::linkat(olddirfd.get(), oldpath.c_str(), newdirfd.get(), newpath.c_str(), flags.to_raw())
+          < 0)) {
 
         return unexpected{ make_error_code(errno) };
     }
 
     return { };
+}
+
+auto dup3(file_descriptor_ref source,
+          file_descriptor_ref target,
+          utils::bitflags<sys::open_flag> flags) noexcept -> Result<void>
+{
+    if (::dup3(source.get(), target.get(), static_cast<int>(flags.to_raw())) < 0) {
+        return unexpected{ make_error_code(errno) };
+    }
+    return { };
+}
+
+auto set_nonblock(file_descriptor_ref fd, bool enabled) noexcept -> Result<void>
+{
+    auto option = fcntl_getfl(fd);
+    if (UNLIKELY(!option)) {
+        return unexpected{ option.error() };
+    }
+
+    auto flags = option->flags();
+    flags.set(sys::open_flag::non_block, enabled);
+    return fcntl_setfl(fd, flags);
+}
+
+auto proc_path(file_descriptor_ref fd) -> std::filesystem::path
+{
+    return std::filesystem::path{ "/proc/self/fd" } / std::to_string(fd.get());
+}
+
+auto current_path(file_descriptor_ref fd) -> std::filesystem::path
+{
+    return throw_if_error(readlinkat(at_base::cwd(), proc_path(fd)));
 }
 
 auto fcntl_dupfd(os::file_descriptor_ref fd, int newfd) noexcept -> Result<os::file_descriptor>
 {
-    const auto ret = ::fcntl(fd, F_DUPFD, newfd);
+    const auto ret = ::fcntl(fd.get(), F_DUPFD, newfd);
     if (UNLIKELY(ret < 0)) {
         return unexpected(make_error_code(errno));
     }
@@ -441,7 +569,7 @@ auto fcntl_dupfd(os::file_descriptor_ref fd, int newfd) noexcept -> Result<os::f
 auto fcntl_dupfd_cloexec(os::file_descriptor_ref fd, int newfd) noexcept
   -> Result<os::file_descriptor>
 {
-    const auto ret = ::fcntl(fd, F_DUPFD_CLOEXEC, newfd);
+    const auto ret = ::fcntl(fd.get(), F_DUPFD_CLOEXEC, newfd);
     if (UNLIKELY(ret < 0)) {
         return unexpected(make_error_code(errno));
     }
@@ -452,7 +580,7 @@ auto fcntl_dupfd_cloexec(os::file_descriptor_ref fd, int newfd) noexcept
 auto fcntl_setfl(os::file_descriptor_ref fd, utils::bitflags<sys::open_flag> flag) noexcept
   -> Result<void>
 {
-    if (UNLIKELY(::fcntl(fd, F_SETFL, flag.to_raw()) < 0)) {
+    if (UNLIKELY(::fcntl(fd.get(), F_SETFL, flag.to_raw()) < 0)) {
         return unexpected(make_error_code(errno));
     }
 
@@ -461,7 +589,7 @@ auto fcntl_setfl(os::file_descriptor_ref fd, utils::bitflags<sys::open_flag> fla
 
 auto fcntl_getfl(os::file_descriptor_ref fd) noexcept -> Result<sys::open_option>
 {
-    const auto ret = ::fcntl(fd, F_GETFL);
+    const auto ret = ::fcntl(fd.get(), F_GETFL);
     if (UNLIKELY(ret < 0)) {
         return unexpected(make_error_code(errno));
     }
@@ -472,7 +600,7 @@ auto fcntl_getfl(os::file_descriptor_ref fd) noexcept -> Result<sys::open_option
 auto fcntl_setfd(os::file_descriptor_ref fd, utils::bitflags<sys::fd_flag> flag) noexcept
   -> Result<void>
 {
-    if (UNLIKELY(::fcntl(fd, F_SETFD, flag.to_raw()) < 0)) {
+    if (UNLIKELY(::fcntl(fd.get(), F_SETFD, flag.to_raw()) < 0)) {
 
         return unexpected(make_error_code(errno));
     }
@@ -482,7 +610,7 @@ auto fcntl_setfd(os::file_descriptor_ref fd, utils::bitflags<sys::fd_flag> flag)
 
 auto fcntl_getfd(os::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>
 {
-    auto ret = ::fcntl(fd, F_GETFD);
+    auto ret = ::fcntl(fd.get(), F_GETFD);
     if (UNLIKELY(ret < 0)) {
         return unexpected(make_error_code(errno));
     }
@@ -493,7 +621,7 @@ auto fcntl_getfd(os::file_descriptor_ref fd) noexcept -> Result<sys::fd_flag>
 auto fstatfs(os::file_descriptor_ref fd) noexcept -> Result<struct statfs>
 {
     struct statfs sf{ };
-    if (UNLIKELY(::fstatfs(fd, &sf) < 0)) {
+    if (UNLIKELY(::fstatfs(fd.get(), &sf) < 0)) {
         return unexpected{ make_error_code(errno) };
     }
 
@@ -503,7 +631,7 @@ auto fstatfs(os::file_descriptor_ref fd) noexcept -> Result<struct statfs>
 auto fchmod(os::file_descriptor_ref fd, std::filesystem::perms perm) noexcept -> Result<void>
 {
     while (true) {
-        if (UNLIKELY(::fchmod(fd, static_cast<mode_t>(perm)) < 0)) {
+        if (UNLIKELY(::fchmod(fd.get(), static_cast<mode_t>(perm)) < 0)) {
             if (errno == EINTR) {
                 continue;
             }
@@ -515,14 +643,15 @@ auto fchmod(os::file_descriptor_ref fd, std::filesystem::perms perm) noexcept ->
     }
 }
 
-auto fchmodat(os::file_descriptor_ref dirfd,
+auto fchmodat(at_base dirfd,
               const std::filesystem::path &path,
               std::filesystem::perms perm,
               utils::bitflags<sys::at_flag> flags) noexcept -> Result<void>
 {
     while (true) {
-        if (UNLIKELY(::fchmodat(dirfd, path.c_str(), static_cast<mode_t>(perm), flags.to_raw())
-                     < 0)) {
+        if (UNLIKELY(
+              ::fchmodat(dirfd.get(), path.c_str(), static_cast<mode_t>(perm), flags.to_raw())
+              < 0)) {
             if (errno == EINTR) {
                 continue;
             }
@@ -538,7 +667,7 @@ auto fchmodat(os::file_descriptor_ref dirfd,
   -> Result<void>
 {
     while (true) {
-        if (UNLIKELY(::fchown(fd, owner, group) < 0)) {
+        if (UNLIKELY(::fchown(fd.get(), owner, group) < 0)) {
             if (errno == EINTR) {
                 continue;
             }
@@ -550,14 +679,14 @@ auto fchmodat(os::file_descriptor_ref dirfd,
     }
 }
 
-[[nodiscard]] auto fchownat(os::file_descriptor_ref dirfd,
+[[nodiscard]] auto fchownat(at_base dirfd,
                             const std::filesystem::path &path,
                             uid_t owner,
                             gid_t group,
                             utils::bitflags<sys::at_flag> flags) noexcept -> Result<void>
 {
     while (true) {
-        if (UNLIKELY(::fchownat(dirfd, path.c_str(), owner, group, flags.to_raw()) < 0)) {
+        if (UNLIKELY(::fchownat(dirfd.get(), path.c_str(), owner, group, flags.to_raw()) < 0)) {
             if (errno == EINTR) {
                 continue;
             }
@@ -572,7 +701,7 @@ auto fchmodat(os::file_descriptor_ref dirfd,
 auto ftruncate(os::file_descriptor_ref fd, off_t length) noexcept -> Result<void>
 {
     while (true) {
-        const auto ret = ::ftruncate(fd, length);
+        const auto ret = ::ftruncate(fd.get(), length);
         if (LIKELY(ret == 0)) {
             return { };
         }

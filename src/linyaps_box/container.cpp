@@ -71,8 +71,7 @@ namespace stage = protocol::stage;
 
 [[maybe_unused]] auto get_pid_namespace() -> std::string
 {
-    const auto result =
-      os::throw_if_error(os::readlinkat(os::file_descriptor_ref::cwd(), "/proc/self/ns/pid"));
+    const auto result = os::throw_if_error(os::readlinkat(os::at_base::cwd(), "/proc/self/ns/pid"));
     const std::string_view pid_ns = result;
 
     constexpr std::string_view prefix = "pid:[";
@@ -113,7 +112,7 @@ void execute_hook(const hook &hook, const container_status &state)
 
     if (pid == 0) {
         child.close();
-        parent.fd().duplicate_to(STDIN_FILENO, 0);
+        os::throw_if_error(os::dup3(parent.fd(), os::file_descriptor_ref::borrow(STDIN_FILENO)));
         parent.close();
 
         const auto *bin = hook.path.c_str();
@@ -365,7 +364,7 @@ auto do_remount(const remount_t &mount) -> void
         throw std::invalid_argument("remount: flags must include BIND|REMOUNT|RDONLY");
     }
 
-    auto destination = mount.destination_fd.ref().current_path();
+    auto destination = os::current_path(mount.destination_fd.ref());
     const auto *data_ptr = mount.data.empty() ? nullptr : mount.data.c_str();
 
     // for old kernel
@@ -424,7 +423,7 @@ auto do_remount(const remount_t &mount) -> void
     LINYAPS_BOX_LOG_DEBUG("Opening {} {} under {}",
                           (isDir ? "directory " : "file "),
                           mount.destination,
-                          root.ref().current_path());
+                          os::current_path(root.ref()));
 
     auto ret =
       root.open(mount.destination, { os::sys::open_flag::cloexec, os::sys::access_mode::path });
@@ -443,7 +442,7 @@ auto do_remount(const remount_t &mount) -> void
         // But both crun and runc does this.
 
         if (isDir) {
-            return os::throw_if_error(root.create_directories(path));
+            return os::throw_if_error(root.create_directories(path)).into_fd();
         }
 
         if (path.has_parent_path()) {
@@ -469,7 +468,7 @@ auto do_remount(const remount_t &mount) -> void
     return std::move(*ret);
 }
 
-auto do_propagation_mount(const os::file_descriptor &destination, unsigned long flags) -> void
+auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long flags) -> void
 {
     LINYAPS_BOX_LOG_DEBUG("mount propagation flags");
 
@@ -477,11 +476,7 @@ auto do_propagation_mount(const os::file_descriptor &destination, unsigned long 
         return;
     }
 
-    if (UNLIKELY(!destination.valid())) {
-        throw std::invalid_argument("invalid destination file descriptor for propagation mount");
-    }
-
-    const auto dest_path = destination.ref().current_path();
+    const auto dest_path = os::current_path(destination);
     if (dest_path.empty()) {
         return;
     }
@@ -523,8 +518,8 @@ auto do_propagation_mount(const os::file_descriptor &destination, unsigned long 
     const auto bind_flags = os::sys::to_native(bind_mount_flags);
     try {
         // bind mount will ignore fstype and data
-        syscall_mount(source_ref.proc_path().c_str(),
-                      destination_fd.ref().proc_path().c_str(),
+        syscall_mount(os::proc_path(source_ref).c_str(),
+                      os::proc_path(destination_fd.ref()).c_str(),
                       nullptr,
                       bind_flags,
                       nullptr);
@@ -577,17 +572,16 @@ auto do_propagation_mount(const os::file_descriptor &destination, unsigned long 
         is_sys_rbind = true;
     }
 
-    os::file_descriptor destination_fd;
-    if (mount_flags.contains(os::sys::mount_flag::bind)) {
-        destination_fd = do_bind_mount(root, mount);
-
+    const bool bind_mount = mount_flags.contains(os::sys::mount_flag::bind);
+    auto destination_fd =
+      bind_mount ? do_bind_mount(root, mount) : ensure_mount_destination(root, mount, true);
+    if (bind_mount) {
         if (mount.destination == "/dev") {
             container.set_mount_dev_from_host();
         }
     } else {
         // mount other types
-        destination_fd = ensure_mount_destination(root, mount, true);
-        const auto dest_proc_path = destination_fd.ref().proc_path();
+        const auto dest_proc_path = os::proc_path(destination_fd.ref());
         try {
             syscall_mount(mount.source ? mount.source.value().c_str() : nullptr,
                           dest_proc_path.c_str(),
@@ -623,7 +617,7 @@ auto do_propagation_mount(const os::file_descriptor &destination, unsigned long 
                                     { os::sys::open_flag::cloexec, os::sys::access_mode::path });
                         if (cgroup_dest) {
                             syscall_mount("/dev/null",
-                                          cgroup_dest->ref().proc_path().c_str(),
+                                          os::proc_path(cgroup_dest->ref()).c_str(),
                                           nullptr,
                                           MS_BIND,
                                           nullptr);
@@ -710,7 +704,7 @@ class mounter
         auto rootfs_fd = os::throw_if_error(os::fcntl_dupfd_cloexec(root.ref(), 0));
         auto rootfs_ref = rootfs_fd.ref();
 
-        const auto &rootfs = rootfs_ref.current_path();
+        const auto &rootfs = os::current_path(rootfs_ref);
         LINYAPS_BOX_LOG_DEBUG("make {} private", rootfs);
 
         for (auto it = std::cbegin(rootfs); it != std::cend(rootfs); ++it) {
@@ -765,12 +759,12 @@ public:
         if (prop != 0) {
             // change the propagation type of rootfs mountpoint to configured type
             // otherwise bind mount will inherit the propagation type of rootfs mountpoint
-            do_propagation_mount(os::throw_if_error(os::openat(
-                                   os::file_descriptor_ref::cwd(),
-                                   "/",
-                                   { os::sys::open_flag::directory | os::sys::open_flag::cloexec,
-                                     os::sys::access_mode::path })),
-                                 prop);
+            const auto root_fd = os::throw_if_error(
+              os::openat(os::at_base::cwd(),
+                         "/",
+                         { os::sys::open_flag::directory | os::sys::open_flag::cloexec,
+                           os::sys::access_mode::path }));
+            do_propagation_mount(root_fd, prop);
         }
 
         if (!has_mount_ns) {
@@ -793,7 +787,7 @@ public:
         LINYAPS_BOX_LOG_DEBUG("rebind container rootfs");
 
         config::mount mount;
-        mount.source = root.ref().current_path();
+        mount.source = os::current_path(root.ref());
         mount.destination = ".";
         mount.vfs_flags = utils::bitflags<vfs_flag>{ vfs_flag::bind | vfs_flag::rec };
         mount.propagation_flags =
@@ -808,9 +802,12 @@ public:
 
         if (oci_config.root_->readonly) {
             LINYAPS_BOX_LOG_DEBUG("remount bind rootfs to readonly");
-            remount_t remount;
-            remount.destination_fd = os::throw_if_error(os::fcntl_dupfd_cloexec(root.ref(), 0));
-            remount.flags = MS_RDONLY | MS_BIND | MS_REMOUNT;
+            remount_t remount{
+                os::throw_if_error(os::fcntl_dupfd_cloexec(root.ref(), 0)),
+                MS_RDONLY | MS_BIND | MS_REMOUNT,
+                { },
+            };
+
             remounts.push_back(std::move(remount));
         }
     }
@@ -838,8 +835,8 @@ public:
                 throw std::invalid_argument("copy-symlink mount requires a source");
             }
 
-            const auto target = os::throw_if_error(
-              os::readlinkat(os::file_descriptor_ref::cwd(), mount.source.value()));
+            const auto target =
+              os::throw_if_error(os::readlinkat(os::at_base::cwd(), mount.source.value()));
             if (mount.destination.has_parent_path()) {
                 os::throw_if_error(root.create_directories(mount.destination.parent_path()));
             }
@@ -918,7 +915,7 @@ public:
 
             config::mount mount{ };
             mount.destination = path;
-            mount.source = dst_ref.proc_path();
+            mount.source = os::proc_path(dst_ref);
             mount.vfs_flags = vfs_flags;
             mount.propagation_flags = prop_flag;
 
@@ -1117,7 +1114,7 @@ private:
         case std::filesystem::file_type::regular: {
             // /dev/ptmx is a regular file: bind mount /dev/pts/ptmx over it
             config::mount mount;
-            mount.source = root.ref().current_path() / "dev/pts/ptmx";
+            mount.source = os::current_path(root.ref()) / "dev/pts/ptmx";
             mount.destination = "/dev/ptmx";
             mount.type = "bind";
             mount.vfs_flags =
@@ -1372,7 +1369,7 @@ void do_pivot_root(const container &container,
 
     // make sure that umount event couldn't propagate to host.
     // target the old root via cwd "." (set by fchdir(old_root) above); do NOT use
-    // old_root.current_path(); after pivot_root(".", ".") the old_root fd's readlink
+    // os::current_path(old_root); after pivot_root(".", ".") the old_root fd's readlink
     // resolves to "/" (= new root X), which would recursively privatize X and all
     // submounts (e.g. /run/media, /sys), overriding their inherited propagation.
     syscall_mount(nullptr, ".", nullptr, MS_REC | MS_PRIVATE, nullptr);
@@ -1400,12 +1397,11 @@ void do_pivot_root(const container &container,
     }
 
     // restore the propagation type of rootfs mountpoint
-    do_propagation_mount(
-      os::throw_if_error(os::open(
-        "/",
-        { os::sys::open_flag::directory | os::sys::open_flag::cloexec, os::sys::access_mode::path },
-        std::filesystem::perms::none)),
-      container.rootfs_propagation());
+    const auto root_fd = os::throw_if_error(os::open(
+      "/",
+      { os::sys::open_flag::directory | os::sys::open_flag::cloexec, os::sys::access_mode::path },
+      std::filesystem::perms::none));
+    do_propagation_mount(root_fd, container.rootfs_propagation());
 }
 
 void start_container_hooks(const container &container, const container_status &status)
@@ -1963,7 +1959,7 @@ void configure_gid_mapping(pid_t pid, container &container)
 
     throw std::system_error{ errno,
                              std::system_category(),
-                             fmt::format("failed to write {}", file.ref().current_path()) };
+                             fmt::format("failed to write {}", os::current_path(file.ref())) };
 }
 
 void configure_uid_mapping(pid_t pid, const container &container)
@@ -2057,7 +2053,7 @@ void configure_uid_mapping(pid_t pid, const container &container)
 
     throw std::system_error{ errno,
                              std::system_category(),
-                             fmt::format("failed to write {}", file.ref().current_path()) };
+                             fmt::format("failed to write {}", os::current_path(file.ref())) };
 }
 
 void configure_container_cgroup([[maybe_unused]] const container &container)
@@ -2379,12 +2375,12 @@ int container::run(run_container_options_t options)
         // Now we wait for the container process to exit
         monitor->enable_signal_forwarding();
 
-        auto in = os::file_descriptor{ STDIN_FILENO, false };
-        auto out = os::file_descriptor{ STDOUT_FILENO, false };
+        auto in = os::file_descriptor_ref::borrow(STDIN_FILENO);
+        auto out = os::file_descriptor_ref::borrow(STDOUT_FILENO);
 
         bool changed{ false };
-        auto in_flags = in.flags();
-        auto out_flags = out.flags();
+        auto in_flags = os::throw_if_error(os::fcntl_getfl(in)).flags();
+        auto out_flags = os::throw_if_error(os::fcntl_getfl(out)).flags();
 
         const auto restore_if_changed = utils::make_defer([&]() noexcept {
             if (!changed) {
@@ -2392,8 +2388,8 @@ int container::run(run_container_options_t options)
             }
 
             try {
-                in.set_flags(in_flags);
-                out.set_flags(out_flags);
+                os::throw_if_error(os::fcntl_setfl(in, in_flags));
+                os::throw_if_error(os::fcntl_setfl(out, out_flags));
             } catch (const std::exception &e) {
                 LINYAPS_BOX_LOG_ERROR(
                   "failed to restore stdin/stdout flags, some behavior may be unexpected: {}",
@@ -2408,8 +2404,8 @@ int container::run(run_container_options_t options)
 
             LINYAPS_BOX_LOG_DEBUG("Container requires a terminal");
 
-            in.set_nonblock(true);
-            out.set_nonblock(true);
+            os::throw_if_error(os::set_nonblock(in, true));
+            os::throw_if_error(os::set_nonblock(out, true));
             changed = true;
 
             monitor->enable_io_forwarding(std::move(*master),
