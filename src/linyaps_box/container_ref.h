@@ -7,6 +7,7 @@
 #include "linyaps_box/config/process.h"
 #include "linyaps_box/container_status.h"
 #include "linyaps_box/infra/unix_socket.h"
+#include "linyaps_box/os/signal.h"
 #include "linyaps_box/status_directory.h"
 
 #include <string>
@@ -45,7 +46,7 @@ public:
     auto operator=(container_ref &&) -> container_ref & = default;
 
     [[nodiscard]] auto status() const -> container_status;
-    void kill(int signal) const;
+    void kill(os::signal_number signal) const;
     [[nodiscard]] auto exec(exec_container_option option) const -> int;
 
 protected:

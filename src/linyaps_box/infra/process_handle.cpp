@@ -62,7 +62,7 @@ auto read_stat_through(os::file_descriptor_ref proc_fd) noexcept -> os::Result<p
     if (UNLIKELY(!stat_fd_ref)) {
         return os::unexpected{ stat_fd_ref.error() };
     }
-    auto stat_fd = std::move(*stat_fd_ref);
+    const auto stat_fd = std::move(*stat_fd_ref);
 
     const auto buf = io::read_all(stat_fd, stat_buf_size);
     if (UNLIKELY(!buf)) {
@@ -81,7 +81,7 @@ auto parse_proc_stat(std::string_view line) noexcept -> os::Result<process_stat>
         return os::unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
-    auto sub = line.substr(last_paren + 1);
+    const auto sub = line.substr(last_paren + 1);
 
     // Field 3: state — first non-space character after the closing paren.
     std::size_t pos{ 0 };
@@ -196,7 +196,7 @@ auto process_handle::status() const noexcept -> os::Result<process_stat>
     return read_stat_through(proc_fd_.ref());
 }
 
-auto process_handle::send_signal(int sig) noexcept -> os::Result<void>
+auto process_handle::send_signal(os::signal_number sig) noexcept -> os::Result<void>
 {
     if (UNLIKELY(!valid())) {
         return os::unexpected{ make_error_code(EBADF) };

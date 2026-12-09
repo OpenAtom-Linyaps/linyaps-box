@@ -6,6 +6,7 @@
 
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
+#include "linyaps_box/os/signal.h"
 
 #include <filesystem>
 
@@ -15,11 +16,10 @@ namespace linyaps_box::os {
 // support these flags in the future if we need
 [[nodiscard]] auto pidfd_open(pid_t pid) noexcept -> Result<os::file_descriptor>;
 
-// TODO: introducing strong typed signal
-[[nodiscard]] auto pidfd_send_signal(os::file_descriptor_ref pidfd, int signal) noexcept
+[[nodiscard]] auto pidfd_send_signal(os::file_descriptor_ref pidfd, signal_number signal) noexcept
   -> Result<void>;
 
-[[nodiscard]] auto kill_process(pid_t pid, int signal) noexcept -> Result<void>;
+[[nodiscard]] auto kill_process(pid_t pid, signal_number signal) noexcept -> Result<void>;
 
 [[nodiscard]] auto waitpid(pid_t pid, int &status, int options) noexcept -> Result<int>;
 

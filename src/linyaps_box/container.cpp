@@ -94,6 +94,24 @@ namespace stage = protocol::stage;
     return std::string{ pid_ns.substr(prefix_len, pid_ns.size() - total_wrapper_len) };
 }
 
+auto reset_signals(const os::signal_set &set) -> void
+{
+    const os::signal_action action;
+
+    for (int native = 1; native <= SIGRTMAX; ++native) {
+        const auto signal = os::throw_if_error(os::signal_number::from_native(native));
+        if (signal == os::signal_number::kill || signal == os::signal_number::stop) {
+            continue;
+        }
+
+        if (!set.contains(signal)) {
+            continue;
+        }
+
+        os::throw_if_error(os::exchange_signal_action(signal, action));
+    }
+}
+
 void execute_hook(const hook &hook, const container_status &state)
 {
     // FIXME: hook state JSON is sent over a SEQPACKET socketpair, which discards
@@ -182,16 +200,15 @@ void execute_hook(const hook &hook, const container_status &state)
                                     "waitpid " + std::to_string(pid));
         }
     } else {
-        sigset_t mask;
-        sigemptyset(&mask);
-        sigaddset(&mask, SIGCHLD);
+        os::signal_set mask;
+        os::throw_if_error(mask.add(os::signal_number::child));
 
         struct timespec ts{ };
         ts.tv_sec = hook.timeout.value();
 
         siginfo_t info;
         while (true) {
-            const auto sig = sigtimedwait(&mask, &info, &ts);
+            const auto sig = sigtimedwait(&mask.native(), &info, &ts);
             if (sig >= 0) {
                 if (info.si_pid != pid) {
                     continue;
@@ -208,7 +225,7 @@ void execute_hook(const hook &hook, const container_status &state)
             }
 
             if (errno == EAGAIN) {
-                kill(pid, SIGKILL);
+                static_cast<void>(os::kill_process(pid, os::signal_number::kill));
                 waitpid(pid, &status, 0);
                 break;
             }
@@ -1551,27 +1568,22 @@ int clone_fn(void *data) noexcept
         logger.set_forwarder(std::make_unique<protocol::sync_socket_forwarder>(args.sync));
 
         if (getenv("LINYAPS_BOX_CONTAINER_PROCESS_TRACE_ME") != nullptr) {
-            const auto signal_USR1_handler = []([[maybe_unused]] int) {
+            const auto on_usr1 = +[](int) {
                 static constexpr char msg[] = "[DEBUG] Signal USR1 received.\n";
                 std::ignore = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
             };
 
-            auto ret = signal(SIGUSR1, signal_USR1_handler);
-
-            if (ret == SIG_ERR) {
-                throw std::system_error(errno, std::system_category(), "signal");
-            }
-            assert(ret == SIG_DFL);
+            const auto previous = os::throw_if_error(
+              os::exchange_signal_action(os::signal_number::usr1, os::signal_action{ on_usr1 }));
+            assert(previous.native().sa_handler == SIG_DFL);
 
             LINYAPS_BOX_LOG_INFO(
               "OCI runtime in container namespace waiting for signal USR1 to continue");
             pause();
 
-            ret = signal(SIGUSR1, SIG_DFL);
-            if (ret == SIG_ERR) {
-                throw std::system_error(errno, std::system_category(), "signal");
-            }
-            assert(ret == signal_USR1_handler);
+            [[maybe_unused]] const auto replaced =
+              os::throw_if_error(os::exchange_signal_action(os::signal_number::usr1, previous));
+            assert(replaced.native().sa_handler == on_usr1);
         }
 
         LINYAPS_BOX_LOG_DEBUG("OCI runtime in container namespace starts");
@@ -1646,10 +1658,10 @@ int clone_fn(void *data) noexcept
         start_container_hooks(container, status);
 
         // unblock and reset all signals before we execute the target
-        sigset_t set;
-        os::sigfillset(set);
-        os::sigprocmask(SIG_UNBLOCK, set, nullptr);
-        os::reset_signals(set);
+        const auto set = os::signal_set::full();
+        os::throw_if_error(os::update_signal_mask(os::sys::signal_mask_operation::unblock, set),
+                           "unblock signals before exec");
+        reset_signals(set);
 
         args.sync.send_stage(protocol::stage::type::exec_ready);
 
@@ -2289,10 +2301,10 @@ int container::run(run_container_options_t options)
         // setup, etc.
 
         // block all signals so that we can't be interrupted
-        sigset_t set;
-        os::sigfillset(set);
-        sigdelset(&set, SIGUSR1); // for debug
-        os::sigprocmask(SIG_BLOCK, set, nullptr);
+        auto set = os::signal_set::full();
+        os::throw_if_error(set.remove(os::signal_number::usr1)); // for debug
+        os::throw_if_error(os::update_signal_mask(os::sys::signal_mask_operation::block, set),
+                           "block signals before starting the container");
 
         umask(0);
 
