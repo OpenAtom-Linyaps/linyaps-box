@@ -25,8 +25,8 @@ public:
 
     auto enable_signal_forwarding() -> void;
     auto enable_io_forwarding(terminal_master pty,
-                              const linyaps_box::os::file_descriptor &in,
-                              const linyaps_box::os::file_descriptor &out,
+                              os::file_descriptor_ref in,
+                              os::file_descriptor_ref out,
                               bool mirror_host_size) -> void;
     [[nodiscard]] auto wait_container_exit() -> int;
 
@@ -37,7 +37,7 @@ private:
     bool child_exited{ false };
     pid_t pid;
     int exit_code{ 0 };
-    os::file_descriptor signal_fd;
+    std::optional<os::file_descriptor> signal_fd;
     std::optional<terminal_master> master;
     std::optional<os::file_descriptor> master_out;
     io::Epoll epoll;

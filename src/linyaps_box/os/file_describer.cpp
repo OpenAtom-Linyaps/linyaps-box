@@ -4,467 +4,69 @@
 
 #include "linyaps_box/os/file_describer.h"
 
-#include "linyaps_box/log/macro.h"
-#include "linyaps_box/os/fs.h"
 #include "linyaps_box/utils/utils.h"
 
-#include <fmt/std.h>
-
-#include <algorithm>
-#include <array>
-#include <climits> // IWYU pragma: keep
-#include <cstring>
+#include <cerrno>
+#include <stdexcept>
 #include <utility>
 
-#include <fcntl.h>
-#include <sys/uio.h>
+#include <unistd.h>
 
-linyaps_box::os::file_descriptor_closed_exception::file_descriptor_closed_exception()
-    : std::runtime_error("file descriptor is closed")
-{
-}
+namespace linyaps_box::os {
 
-linyaps_box::os::file_descriptor_closed_exception::~file_descriptor_closed_exception() noexcept =
-  default;
-
-linyaps_box::os::file_descriptor_invalid_exception::file_descriptor_invalid_exception(
-  const std::string &message)
-    : std::runtime_error(message)
-{
-}
-
-linyaps_box::os::file_descriptor_invalid_exception::~file_descriptor_invalid_exception() noexcept =
-  default;
-
-linyaps_box::os::file_descriptor::file_descriptor(int fd, bool auto_close)
+file_descriptor::file_descriptor(int fd)
     : fd_(fd)
-    , auto_close_(auto_close)
 {
-    if (UNLIKELY(fd_ < 0)) {
-        throw file_descriptor_invalid_exception("invalid file descriptor");
+    if (UNLIKELY(fd < 0)) {
+        throw std::invalid_argument("cannot own a negative file descriptor");
     }
 }
 
-linyaps_box::os::file_descriptor::~file_descriptor() noexcept
+file_descriptor::~file_descriptor() noexcept
 {
-    if (fd_ < 0 || !auto_close_) {
-        return;
-    }
-
-    // if reach here, fd must be valid
-    try {
-        close();
-    } catch (const std::system_error &e) {
-        LINYAPS_BOX_LOG_ERROR("close {} failed:{}", fd_, e.what());
-    } catch (...) {
-        LINYAPS_BOX_LOG_ERROR("close {} failed with unknown error", fd_);
+    if (LIKELY(fd_ >= 0)) {
+        const auto saved_errno = errno;
+        // Linux releases the descriptor even when close reports EINTR or an
+        // I/O error. Never retry: the number may already have been reused.
+        const auto fd = std::exchange(fd_, -1);
+        ::close(fd);
+        errno = saved_errno;
     }
 }
 
-linyaps_box::os::file_descriptor::file_descriptor(file_descriptor &&other) noexcept
-    : fd_(other.fd_)
-    , auto_close_(other.auto_close_)
+file_descriptor::file_descriptor(file_descriptor &&other) noexcept
+    : fd_(std::exchange(other.fd_, -1))
 {
-    other.fd_ = -1;
 }
 
-auto linyaps_box::os::file_descriptor::operator=(file_descriptor &&other) noexcept
-  -> linyaps_box::os::file_descriptor &
+auto file_descriptor::operator=(file_descriptor &&other) noexcept -> file_descriptor &
 {
-    if (this == &other) {
-        return *this;
+    if (this != &other) {
+        file_descriptor previous{ std::move(*this) };
+        fd_ = std::exchange(other.fd_, -1);
     }
-
-    std::swap(this->fd_, other.fd_);
-    std::swap(this->auto_close_, other.auto_close_);
     return *this;
 }
 
-auto linyaps_box::os::file_descriptor::release() & -> int
-{
-    if (UNLIKELY(fd_ < 0)) {
-        throw file_descriptor_invalid_exception("invalid fd");
-    }
-
-    int tmp{ -1 };
-    std::swap(tmp, fd_);
-    return tmp;
-}
-
-auto linyaps_box::os::file_descriptor::close() & -> void
-{
-    if (UNLIKELY(fd_ < 0)) {
-        throw file_descriptor_invalid_exception("double close or invalid fd");
-    }
-
-    auto ret = ::close(fd_);
-    if (UNLIKELY(ret < 0)) {
-        throw std::system_error(errno, std::system_category(), "close");
-    }
-
-    fd_ = -1;
-}
-
-auto linyaps_box::os::file_descriptor::get() const & noexcept -> int
-{
-    return fd_;
-}
-
-auto linyaps_box::os::file_descriptor::get() && -> int
+auto file_descriptor::release() && noexcept -> int
 {
     return std::exchange(fd_, -1);
 }
 
-auto linyaps_box::os::file_descriptor::duplicate() const -> linyaps_box::os::file_descriptor
+file_descriptor_ref::file_descriptor_ref(const file_descriptor &fd)
+    : fd_(fd.get())
 {
     if (UNLIKELY(fd_ < 0)) {
-        throw file_descriptor_invalid_exception("invalid fd");
+        throw std::logic_error("cannot borrow an empty file descriptor owner");
     }
-
-    if (UNLIKELY(fd_ == AT_FDCWD)) {
-        throw file_descriptor_invalid_exception("cannot duplicate AT_FDCWD");
-    }
-
-    return os::throw_if_error(os::fcntl_dupfd_cloexec(ref(), 0));
 }
 
-auto linyaps_box::os::file_descriptor::duplicate_to(int target, int flags) const -> void
+auto file_descriptor_ref::borrow(int fd) -> file_descriptor_ref
 {
-    if (UNLIKELY(fd_ == AT_FDCWD)) {
-        throw file_descriptor_invalid_exception("cannot duplicate AT_FDCWD");
+    if (UNLIKELY(fd < 0)) {
+        throw std::invalid_argument("cannot borrow a negative file descriptor");
     }
-
-    if (UNLIKELY(fd_ < 0)) {
-        throw file_descriptor_invalid_exception("invalid fd");
-    }
-
-    if (UNLIKELY(target < 0)) {
-        throw file_descriptor_invalid_exception("target fd must be non-negative");
-    }
-
-    auto ret = dup3(fd_, target, flags);
-    if (UNLIKELY(ret < 0)) {
-        throw std::system_error(errno, std::system_category(), "dup3");
-    }
+    return file_descriptor_ref{ fd };
 }
 
-auto linyaps_box::os::file_descriptor::operator<<(const std::byte &byte)
-  -> linyaps_box::os::file_descriptor &
-{
-    if (UNLIKELY(nonblock())) {
-        throw std::logic_error("cannot write to non-blocking fd using operator<<");
-    }
-
-    auto [status, bytes] = write(byte);
-    switch (status) {
-    case IOStatus::Success:
-    case IOStatus::Eof:
-        [[fallthrough]];
-    case IOStatus::Timeout:
-        return *this;
-    case IOStatus::Closed:
-        throw file_descriptor_closed_exception();
-    default:
-        throw std::logic_error("invalid IOStatus");
-    }
-}
-
-auto linyaps_box::os::file_descriptor::operator>>(std::byte &byte)
-  -> linyaps_box::os::file_descriptor &
-{
-    if (UNLIKELY(nonblock())) {
-        throw std::logic_error("cannot read from non-blocking fd using operator>>");
-    }
-
-    auto [status, bytes] = read(byte);
-    switch (status) {
-    case IOStatus::Success:
-    case IOStatus::Eof:
-        [[fallthrough]];
-    case IOStatus::Timeout:
-        return *this;
-    case IOStatus::Closed:
-        throw file_descriptor_closed_exception();
-    default:
-        throw std::logic_error("invalid IOStatus");
-    }
-}
-
-auto linyaps_box::os::file_descriptor_ref::cwd() -> file_descriptor_ref
-{
-    return file_descriptor_ref{ AT_FDCWD };
-}
-
-auto linyaps_box::os::file_descriptor::nonblock() const -> bool
-{
-    auto flags = this->flags();
-    return (flags & O_NONBLOCK) != 0;
-}
-
-auto linyaps_box::os::file_descriptor::set_nonblock(bool nonblock) const & -> void
-{
-    LINYAPS_BOX_LOG_DEBUG("set fd {} to nonblock: {}", fd_, nonblock);
-
-    auto flags = this->flags();
-    auto new_flags = nonblock ? (flags | O_NONBLOCK) : (flags & ~static_cast<unsigned>(O_NONBLOCK));
-    os::throw_if_error(os::fcntl_setfl(ref(), static_cast<os::sys::open_flag>(new_flags)));
-}
-
-auto linyaps_box::os::file_descriptor::flags() const -> unsigned int
-{
-    auto res = os::fcntl_getfl(ref());
-    if (UNLIKELY(!res)) {
-        throw std::system_error(res.error());
-    }
-
-    return res->flags().to_raw();
-}
-
-auto linyaps_box::os::file_descriptor::set_flags(unsigned int flags) const & -> void
-{
-    LINYAPS_BOX_LOG_DEBUG("set fd {} flags to {:x}", fd_, flags);
-
-    os::throw_if_error(os::fcntl_setfl(ref(), static_cast<os::sys::open_flag>(flags)));
-}
-
-auto linyaps_box::os::file_descriptor::type() const -> std::filesystem::file_type
-{
-    auto stat = os::throw_if_error(os::fstat(ref()));
-    return linyaps_box::os::to_fs_file_type(stat.st_mode);
-}
-
-auto linyaps_box::os::file_descriptor::read_span(utils::span<std::byte> ws) const -> IOResult
-{
-    if (ws.empty()) {
-        return { IOStatus::Success, 0 };
-    }
-
-    while (true) {
-        const auto ret = ::read(fd_, ws.data(), ws.size());
-
-        if (ret > 0) {
-            return { IOStatus::Success, static_cast<std::size_t>(ret) };
-        }
-
-        if (ret == 0) {
-            return { IOStatus::Eof, 0 };
-        }
-
-        if (errno == EINTR) {
-            continue;
-        }
-
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return { nonblock() ? IOStatus::TryAgain : IOStatus::Timeout, 0 };
-        }
-
-        if (errno == EIO || errno == ECONNRESET) {
-            return { IOStatus::Closed, 0 };
-        }
-
-        if (errno == EBADF) {
-            throw std::system_error(errno, std::system_category(), "invalid fd");
-        }
-
-        throw std::system_error(errno, std::system_category(), "failed to read from fd");
-    }
-}
-
-auto linyaps_box::os::file_descriptor::write_span(utils::span<const std::byte> rs) const -> IOResult
-{
-    if (rs.empty()) {
-        return { IOStatus::Success, 0 };
-    }
-
-    std::size_t bytes_written{ 0 };
-    while (bytes_written < rs.size()) {
-        const auto ret = ::write(fd_, rs.data() + bytes_written, rs.size() - bytes_written);
-
-        if (ret > 0) {
-            bytes_written += static_cast<size_t>(ret);
-            continue;
-        }
-
-        if (ret == 0) {
-            return { bytes_written > 0 ? IOStatus::Success : IOStatus::TryAgain, bytes_written };
-        }
-
-        if (errno == EINTR) {
-            continue;
-        }
-
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return { nonblock() ? IOStatus::TryAgain : IOStatus::Timeout, bytes_written };
-        }
-
-        if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN || errno == EIO) {
-            return { IOStatus::Closed, bytes_written };
-        }
-
-        if (errno == EBADF) {
-            throw std::system_error(errno, std::system_category(), "invalid fd");
-        }
-
-        throw std::system_error(errno, std::system_category(), "failed to write to fd");
-    }
-
-    return { IOStatus::Success, bytes_written };
-}
-
-auto linyaps_box::os::file_descriptor::read_vecs(utils::span<struct iovec> ws) const -> IOResult
-{
-    if (ws.empty()) {
-        return { IOStatus::Success, 0 };
-    }
-
-    const int iov_cnt = static_cast<int>(std::min(ws.size(), static_cast<std::size_t>(IOV_MAX)));
-    while (true) {
-        // Opportunistic read for non-blocking I/O: a single readv call is intentional.
-        // Short reads are expected; data is dispatched immediately to the state machine without
-        // looping.
-        const auto ret = ::readv(fd_, ws.data(), iov_cnt);
-
-        if (ret > 0) {
-            return { IOStatus::Success, static_cast<std::size_t>(ret) };
-        }
-
-        if (ret == 0) {
-            return { IOStatus::Eof, 0 };
-        }
-
-        if (errno == EINTR) {
-            continue;
-        }
-
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return { nonblock() ? IOStatus::TryAgain : IOStatus::Timeout, 0 };
-        }
-
-        if (errno == EIO || errno == ECONNRESET) {
-            return { IOStatus::Closed, 0 };
-        }
-
-        if (errno == EBADF) {
-            throw std::system_error(errno, std::system_category(), "invalid fd");
-        }
-
-        throw std::system_error(errno, std::system_category(), "failed to readv from fd");
-    }
-}
-
-auto linyaps_box::os::file_descriptor::write_vecs(utils::span<const struct iovec> rs) const
-  -> IOResult
-{
-    if (rs.empty()) {
-        return { IOStatus::Success, 0 };
-    }
-
-    std::size_t total_bytes_written{ 0 };
-    std::size_t next_chunk_idx{ 0 };
-
-    constexpr auto kMaxStackIov = 64;
-    std::array<struct iovec, kMaxStackIov> iov_stack_buf;    // NOLINT
-    std::unique_ptr<struct iovec[]> iov_heap_buf{ nullptr }; // NOLINT
-    bool using_mutable_buf{ false };
-
-    const struct iovec *current_iov_ptr{ nullptr };
-    std::size_t active_chunks{ 0 };
-
-    while (next_chunk_idx < rs.size() || active_chunks > 0) {
-        if (active_chunks == 0) {
-            active_chunks = std::min(rs.size() - next_chunk_idx, static_cast<std::size_t>(IOV_MAX));
-            current_iov_ptr = &rs[next_chunk_idx]; // NOLINT
-            next_chunk_idx += active_chunks;
-            using_mutable_buf = false;
-        }
-
-        const auto ret = ::writev(fd_, current_iov_ptr, static_cast<int>(active_chunks));
-
-        if (ret > 0) {
-            auto bytes_to_consume = static_cast<std::size_t>(ret);
-            total_bytes_written += bytes_to_consume;
-
-            while (bytes_to_consume > 0 && active_chunks > 0) {
-                if (bytes_to_consume >= current_iov_ptr->iov_len) {
-                    bytes_to_consume -= current_iov_ptr->iov_len;
-                    current_iov_ptr = std::next(current_iov_ptr);
-                    --active_chunks;
-                } else {
-                    if (!using_mutable_buf) {
-                        if (active_chunks > kMaxStackIov) {
-                            iov_heap_buf = std::make_unique<struct iovec[]>(active_chunks);
-                            std::copy_n(current_iov_ptr, active_chunks, iov_heap_buf.get());
-                            current_iov_ptr = iov_heap_buf.get();
-                        } else {
-                            std::copy_n(current_iov_ptr, active_chunks, iov_stack_buf.data());
-                            current_iov_ptr = iov_stack_buf.data();
-                        }
-                        using_mutable_buf = true;
-                    }
-
-                    auto *mutable_iov = const_cast<struct iovec *>(current_iov_ptr); // NOLINT
-                    mutable_iov->iov_base =
-                      static_cast<std::byte *>(mutable_iov->iov_base) + bytes_to_consume;
-                    mutable_iov->iov_len -= bytes_to_consume;
-                    bytes_to_consume = 0;
-                }
-            }
-            continue;
-        }
-
-        if (ret == 0) {
-            return { total_bytes_written > 0 ? IOStatus::Success : IOStatus::TryAgain,
-                     total_bytes_written };
-        }
-
-        if (errno == EINTR) {
-            continue;
-        }
-
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return { nonblock() ? IOStatus::TryAgain : IOStatus::Timeout, total_bytes_written };
-        }
-
-        if (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN || errno == EIO) {
-            return { IOStatus::Closed, total_bytes_written };
-        }
-
-        if (errno == EBADF) {
-            throw std::system_error(errno, std::system_category(), "invalid fd");
-        }
-
-        throw std::system_error(errno, std::system_category(), "failed to writev to fd");
-    }
-
-    return { IOStatus::Success, total_bytes_written };
-}
-
-auto linyaps_box::os::file_descriptor_ref::proc_path() const -> std::filesystem::path
-{
-    if (LIKELY(fd_ >= 0)) {
-        return fmt::format("/proc/self/fd/{}", fd_);
-    }
-
-    if (fd_ == AT_FDCWD) {
-        return std::filesystem::current_path().string();
-    }
-
-    throw file_descriptor_invalid_exception("invalid fd");
-}
-
-auto linyaps_box::os::file_descriptor_ref::current_path() const -> std::filesystem::path
-{
-    auto p_path = proc_path();
-    auto ret = os::readlinkat(os::file_descriptor_ref::cwd(), p_path);
-
-    if (UNLIKELY(!ret)) {
-        throw std::system_error(ret.error(), fmt::format("failed to read symlink {}", p_path));
-    }
-
-    return std::move(ret).value();
-}
-
-bool linyaps_box::os::file_descriptor_ref::is_valid() const noexcept
-{
-    return fd_ >= 0 || fd_ == AT_FDCWD;
-}
+} // namespace linyaps_box::os

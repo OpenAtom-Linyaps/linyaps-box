@@ -72,7 +72,7 @@ auto open_namespace_fd(pid_t target_pid, ns::type ns_type) -> os::file_descripto
       os::open(path, { os::sys::open_flag::cloexec, os::sys::access_mode::read_only }));
 }
 
-void setns(const os::file_descriptor &ns_fd, ns::type ns_type)
+void setns(os::file_descriptor_ref ns_fd, ns::type ns_type)
 {
     // nstype is 0 for /proc/PID/ns/* file descriptors (kernel detects type from fd).
     // When PIDFD support is added, nstype will be derived from ns_type.
@@ -82,7 +82,7 @@ void setns(const os::file_descriptor &ns_fd, ns::type ns_type)
     }
 }
 
-void join_namespace(const os::file_descriptor &ns_fd, ns::type ns_type)
+void join_namespace(os::file_descriptor_ref ns_fd, ns::type ns_type)
 {
     setns(ns_fd, ns_type);
 }
@@ -102,7 +102,7 @@ void join_container_namespaces(pid_t target_pid, const linux &linux_config)
     join_namespaces_in_order(ns_fds);
 }
 
-auto verify_namespace_fd(const os::file_descriptor &fd, ns::type type) -> void
+auto verify_namespace_fd(os::file_descriptor_ref fd, ns::type type) -> void
 {
     // A namespace fd resolves to a magic symlink "type:[id]" (e.g.
     // "pid:[4026531836]"); match the type prefix.

@@ -4,6 +4,7 @@
 
 #include "linyaps_box/protocol/sync_socket_forwarder.h"
 
+#include "linyaps_box/io/stream.h"
 #include "linyaps_box/log/formatter.h"
 #include "linyaps_box/protocol/message.h"
 #include "linyaps_box/utils/span.h"
@@ -26,9 +27,9 @@ try {
     fmt::memory_buffer fallback_buf;
     log::format_log(fallback_buf, ctx, log::output_format::text, { });
 
-    const os::file_descriptor stderr_fd{ STDERR_FILENO, false };
+    const auto stderr_fd = os::file_descriptor_ref::borrow(STDERR_FILENO);
     const auto bytes = utils::as_bytes(utils::span(fallback_buf.data(), fallback_buf.size()));
-    std::ignore = stderr_fd.write_span(bytes);
+    std::ignore = io::write_all(stderr_fd, bytes);
 }
 
 } // namespace linyaps_box::protocol

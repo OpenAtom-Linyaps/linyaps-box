@@ -4,6 +4,8 @@
 
 #include "linyaps_box/utils/epoll.h"
 
+#include <system_error>
+
 namespace linyaps_box::utils {
 
 auto epoll_create1(int flags) -> os::file_descriptor
@@ -16,7 +18,7 @@ auto epoll_create1(int flags) -> os::file_descriptor
     return os::file_descriptor{ ret };
 }
 
-auto epoll_wait(const os::file_descriptor &efd,
+auto epoll_wait(os::file_descriptor_ref efd,
                 struct epoll_event *events,
                 std::size_t maxevents,
                 int timeout) -> unsigned int
@@ -35,9 +37,9 @@ auto epoll_wait(const os::file_descriptor &efd,
     }
 }
 
-auto epoll_ctl(const os::file_descriptor &efd,
+auto epoll_ctl(os::file_descriptor_ref efd,
                epoll_operation op,
-               const os::file_descriptor &fd,
+               os::file_descriptor_ref fd,
                struct epoll_event *event) -> void
 {
     auto ret = ::epoll_ctl(efd.get(), static_cast<int>(op), fd.get(), event);

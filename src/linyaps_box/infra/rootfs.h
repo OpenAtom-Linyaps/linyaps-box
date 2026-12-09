@@ -48,8 +48,6 @@ using inode_type =
 class Root
 {
 public:
-    Root() noexcept = default;
-
     Root(const Root &) = delete;
     auto operator=(const Root &) -> Root & = delete;
     Root(Root &&) noexcept = default;
@@ -63,24 +61,32 @@ public:
 
     [[nodiscard]] auto valid() const noexcept -> bool;
 
-    [[nodiscard]] auto fd() const noexcept -> int;
+    [[nodiscard]] auto fd() const & noexcept -> int;
+    [[nodiscard]] auto fd() const && = delete;
 
-    [[nodiscard]] auto ref() const noexcept -> os::file_descriptor_ref;
+    [[nodiscard]] auto ref() const & -> os::file_descriptor_ref;
+    [[nodiscard]] auto ref() const && = delete;
+
+    [[nodiscard]] auto base() const & -> os::at_base { return fd_; }
+
+    [[nodiscard]] auto base() const && = delete;
+
+    [[nodiscard]] auto open_dir(const std::filesystem::path &path,
+                                os::directory_mode mode = os::directory_mode::lookup) const noexcept
+      -> os::Result<os::dirfd>;
 
     [[nodiscard]] auto open(const std::filesystem::path &path,
                             os::sys::open_option opt,
                             std::filesystem::perms perm = os::default_file_perm) const noexcept
       -> os::Result<os::file_descriptor>;
 
-    [[nodiscard]] auto
-    create_directory(const std::filesystem::path &path,
-                     std::filesystem::perms perm = os::default_dir_perm) const noexcept
-      -> os::Result<os::file_descriptor>;
+    [[nodiscard]] auto create_directory(
+      const std::filesystem::path &path,
+      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dirfd>;
 
-    [[nodiscard]] auto
-    create_directories(const std::filesystem::path &path,
-                       std::filesystem::perms perm = os::default_dir_perm) const noexcept
-      -> os::Result<os::file_descriptor>;
+    [[nodiscard]] auto create_directories(
+      const std::filesystem::path &path,
+      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dirfd>;
 
     [[nodiscard]] auto
     create_file(const std::filesystem::path &path,
@@ -111,10 +117,10 @@ public:
       -> os::Result<std::filesystem::path>;
 
 private:
-    explicit Root(os::file_descriptor fd) noexcept;
+    explicit Root(os::dirfd fd) noexcept;
     [[nodiscard]] auto remove_inode(const std::filesystem::path &path, bool is_dir) const noexcept
       -> os::Result<void>;
-    os::file_descriptor fd_;
+    os::dirfd fd_;
 };
 
 } // namespace linyaps_box::infra

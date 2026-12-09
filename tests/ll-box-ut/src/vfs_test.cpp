@@ -1603,7 +1603,7 @@ TEST(VfsRoot, OpenFollowsSymlinkedRootfs)
     auto root = infra::Root::open(link);
     ASSERT_TRUE(root.has_value());
     EXPECT_TRUE(root->valid());
-    EXPECT_EQ(root->ref().current_path(), "/");
+    EXPECT_EQ(os::current_path(root->ref()), "/");
 }
 
 TEST(VfsRoot, OpenVariants)
@@ -1648,7 +1648,7 @@ TEST(VfsRoot, ReopenSucceeds)
     auto r = root->reopen();
     ASSERT_TRUE(r) << r.error().message();
     EXPECT_TRUE(root->valid());
-    EXPECT_EQ(root->ref().current_path().string(), d.path().string());
+    EXPECT_EQ(os::current_path(root->ref()).string(), d.path().string());
 }
 
 TEST(VfsUnscoped, OpenReadsHost)
@@ -1682,7 +1682,7 @@ TEST(VfsScoped, DotdotClampedAtRoot)
     const auto inside =
       root.open("inside.txt", { os::sys::open_flag{ }, os::sys::access_mode::path });
     ASSERT_TRUE(inside.has_value());
-    std::ignore = os::unlinkat(os::file_descriptor_ref::cwd(), sibling, os::sys::at_flag::none);
+    std::ignore = os::unlinkat(os::at_base::cwd(), sibling, os::sys::at_flag::none);
 }
 
 TEST(VfsScoped, SymlinkEscapeRejected)
@@ -1701,7 +1701,7 @@ TEST(VfsScoped, SymlinkEscapeRejected)
         std::ignore = ::read(fd->get(), buf.data(), 7);
         EXPECT_STRNE(buf.data(), "outside-secret");
     }
-    std::ignore = os::unlinkat(os::file_descriptor_ref::cwd(), outside, os::sys::at_flag::none);
+    std::ignore = os::unlinkat(os::at_base::cwd(), outside, os::sys::at_flag::none);
 }
 
 TEST(VfsScoped, ResolvedPathsNeverEscapeRoot)
@@ -1761,7 +1761,7 @@ TEST(VfsCreate, Fifo)
     const auto root = infra::Root::open(d.path()).value();
     auto r = root.create("myfifo", infra::fifo_spec{ os::default_new_file_perm });
     ASSERT_TRUE(r) << r.error().message();
-    auto st = os::fstatat(linyaps_box::os::file_descriptor_ref::cwd(),
+    auto st = os::fstatat(linyaps_box::os::at_base::cwd(),
                           d.path() / "myfifo",
                           os::sys::at_flag::symlink_nofollow);
     ASSERT_TRUE(st);

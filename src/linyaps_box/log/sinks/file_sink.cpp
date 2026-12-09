@@ -4,6 +4,7 @@
 
 #include "linyaps_box/log/sinks/file_sink.h"
 
+#include "linyaps_box/io/stream.h"
 #include "linyaps_box/log/formatter.h"
 #include "linyaps_box/utils/span.h"
 
@@ -24,7 +25,7 @@ try {
     format_log(buf, ctx, format_, { });
 
     const auto bytes = utils::as_bytes(utils::span(buf.data(), buf.size()));
-    std::ignore = fd.write_span(bytes);
+    std::ignore = io::write_all(fd, bytes);
 } catch (...) { // NOLINT
     // swallow
 }

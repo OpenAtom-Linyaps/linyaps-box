@@ -10,6 +10,8 @@
 
 #include <algorithm>
 
+#include <unistd.h>
+
 namespace linyaps_box::io {
 
 namespace {
@@ -29,7 +31,7 @@ auto detect_file_size_hint(os::file_descriptor_ref fd) noexcept -> std::size_t
 
     const auto type = os::to_fs_file_type(stat->st_mode);
     if (type == std::filesystem::file_type::regular) {
-        const auto current_pos = ::lseek(fd, 0, SEEK_CUR);
+        const auto current_pos = ::lseek(fd.get(), 0, SEEK_CUR);
         if (current_pos != -1 && stat->st_size > current_pos) {
             return stat->st_size - current_pos;
         }

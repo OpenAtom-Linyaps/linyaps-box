@@ -359,10 +359,10 @@ TEST_F(ChannelTest, TakeFdFromIncoming)
 {
     auto [a, b] = linyaps_box::infra::unix_socket::create_pair(os::sys::socket_type::seqpacket,
                                                                os::sys::socket_flag::cloexec);
-    const auto b_fd = b.release();
+    const auto b_fd = std::move(b).release();
 
     std::vector<linyaps_box::os::file_descriptor> fds;
-    fds.emplace_back(b_fd, true);
+    fds.emplace_back(b_fd);
     const linyaps_box::os::file_descriptor_ref ref{ fds.front() };
     child->send_console_fd(ref);
 
@@ -463,10 +463,10 @@ TEST_F(ChannelTest, SendRecvConsoleFd)
 {
     auto [a, b] = linyaps_box::infra::unix_socket::create_pair(os::sys::socket_type::seqpacket,
                                                                os::sys::socket_flag::cloexec);
-    const auto b_fd = b.release();
+    const auto b_fd = std::move(b).release();
 
     std::vector<linyaps_box::os::file_descriptor> fds;
-    fds.emplace_back(b_fd, true);
+    fds.emplace_back(b_fd);
     const linyaps_box::os::file_descriptor_ref ref{ fds.front() };
     child->send_console_fd(ref);
 

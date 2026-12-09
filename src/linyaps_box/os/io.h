@@ -9,9 +9,12 @@
 #include "linyaps_box/utils/enum_traits.h"
 #include "linyaps_box/utils/span.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 #include <sys/types.h>
+#include <sys/uio.h>
 
 namespace linyaps_box::os {
 
@@ -123,6 +126,8 @@ LINYAPS_REGISTER_ENUM_TABLE(close_range_flag,
                             { close_range_flag::cloexec, "CLOSE_RANGE_CLOEXEC" })
 
 } // namespace sys
+
+[[nodiscard]] auto close(file_descriptor fd) noexcept -> Result<void>;
 
 [[nodiscard]] auto
 close_range(unsigned int first,

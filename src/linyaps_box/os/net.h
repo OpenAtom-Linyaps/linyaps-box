@@ -9,7 +9,15 @@
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/utils/enum_traits.h"
 
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include <sys/socket.h>
 
@@ -247,7 +255,14 @@ public:
     [[nodiscard]] auto try_push_back(const T &val) noexcept -> bool
     {
         if constexpr (std::is_same_v<Tag, sys::cmsg::rights>) {
-            int raw_fd = static_cast<int>(val);
+            int raw_fd; // NOLINT
+
+            if constexpr (std::is_same_v<std::decay_t<T>, int>) {
+                raw_fd = val;
+            } else {
+                raw_fd = val.get();
+            }
+
             return try_push_raw(Tag::level, Tag::type, &raw_fd, sizeof(int));
         } else {
             return try_push_raw(Tag::level, Tag::type, std::addressof(val), sizeof(T));
@@ -471,11 +486,6 @@ public:
     // Returns the raw file descriptors from SCM_RIGHTS messages, or an empty
     // vector if none were received.  The returned fds are not owned by this
     // view; callers must wrap them (e.g. in file_descriptor) to take ownership.
-    //
-    // TODO: once file_descriptor is moved into the os layer (see the TODO in
-    // os/file_describer.h), change the return type to
-    // std::vector<file_descriptor> so the owning fds are produced directly and
-    // callers no longer wrap the raw ints by hand.
     [[nodiscard]] auto rights() const noexcept -> std::vector<int>;
 
 private:

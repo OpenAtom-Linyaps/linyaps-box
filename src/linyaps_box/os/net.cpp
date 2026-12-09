@@ -64,7 +64,7 @@ auto send(os::file_descriptor_ref fd,
           utils::bitflags<sys::send_flag> flags) noexcept -> Result<std::size_t>
 {
     while (true) {
-        auto ret = ::send(fd, buf.data(), buf.size(), flags.to_raw());
+        auto ret = ::send(fd.get(), buf.data(), buf.size(), flags.to_raw());
         if (UNLIKELY(ret < 0)) {
             if (errno == EINTR) {
                 continue;
@@ -94,7 +94,7 @@ auto sendmsg(os::file_descriptor_ref fd,
     }
 
     while (true) {
-        auto ret = ::sendmsg(fd, &msg, flags.to_raw());
+        auto ret = ::sendmsg(fd.get(), &msg, flags.to_raw());
         if (UNLIKELY(ret < 0)) {
             if (errno == EINTR) {
                 continue;
@@ -112,7 +112,7 @@ auto recv(os::file_descriptor_ref fd,
           utils::bitflags<sys::recv_flag> flags) noexcept -> Result<std::size_t>
 {
     while (true) {
-        auto ret = ::recv(fd, buf.data(), buf.size(), static_cast<int>(flags.to_raw()));
+        auto ret = ::recv(fd.get(), buf.data(), buf.size(), static_cast<int>(flags.to_raw()));
         if (UNLIKELY(ret < 0)) {
             if (errno == EINTR) {
                 continue;
@@ -255,7 +255,7 @@ auto socketpair(sys::address_family domain,
 auto connect(os::file_descriptor_ref fd, const endpoint &ep) noexcept -> Result<void>
 {
     while (true) {
-        if (LIKELY(::connect(fd, ep.data(), ep.size()) == 0)) {
+        if (LIKELY(::connect(fd.get(), ep.data(), ep.size()) == 0)) {
             return { };
         }
 

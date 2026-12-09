@@ -6,6 +6,9 @@
 
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
+#include "linyaps_box/utils/span.h"
+
+#include <string_view>
 
 namespace linyaps_box::os {
 

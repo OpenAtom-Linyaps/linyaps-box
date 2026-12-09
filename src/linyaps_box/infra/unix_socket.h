@@ -7,7 +7,10 @@
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/net.h"
 
+#include <cstddef>
 #include <filesystem>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace linyaps_box::infra {
@@ -33,11 +36,13 @@ public:
 
     ~unix_socket() = default;
 
-    auto release() & -> int { return fd_.release(); }
+    [[nodiscard]] auto valid() const noexcept -> bool { return fd_ && fd_->valid(); }
 
-    auto close() & -> void { fd_.close(); }
+    [[nodiscard]] auto release() && noexcept -> int;
 
-    [[nodiscard]] auto fd() const & noexcept -> const os::file_descriptor & { return fd_; }
+    auto close() & noexcept -> void { fd_.reset(); }
+
+    [[nodiscard]] auto fd() const & -> os::file_descriptor_ref;
 
     [[nodiscard]] auto fd() const && = delete;
 
@@ -52,10 +57,6 @@ public:
 
     [[nodiscard]] auto recv_fd() const -> os::file_descriptor;
 
-    // TODO: after removing file_descriptor::auto_close, file_descriptor will
-    // have the same layout as int; change this parameter to
-    // span<const file_descriptor> so senders pass owning fds directly without
-    // file_descriptor_ref.
     [[nodiscard]] auto send_data_with_fds(utils::span<const std::byte> data,
                                           utils::span<const os::file_descriptor_ref> fds) const
       -> os::Result<std::size_t>;
@@ -69,7 +70,7 @@ public:
 private:
     explicit unix_socket(os::file_descriptor fd);
 
-    os::file_descriptor fd_;
+    std::optional<os::file_descriptor> fd_;
 };
 
 } // namespace linyaps_box::infra
