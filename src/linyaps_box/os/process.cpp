@@ -11,6 +11,8 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 
+#include <cassert>
+
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -54,17 +56,58 @@ auto pidfd_send_signal(os::file_descriptor_ref pidfd, signal_number signal) noex
     return unexpected{ make_error_code(errno) };
 }
 
-auto waitpid(pid_t pid, int &status, int options) noexcept -> Result<int>
+wait_status::wait_status(int raw_status) noexcept
+    : status(raw_status)
 {
-    status = 0;
-    while (true) {
-        auto ret = ::waitpid(pid, &status, options);
-        if (ret >= 0) {
-            if (WIFSTOPPED(status) || WIFCONTINUED(status)) {
-                continue;
-            }
+}
 
-            return ret;
+auto wait_status::native() const noexcept -> int
+{
+    return status;
+}
+
+auto wait_status::exited() const noexcept -> bool
+{
+    return WIFEXITED(status);
+}
+
+auto wait_status::signaled() const noexcept -> bool
+{
+    return WIFSIGNALED(status);
+}
+
+auto wait_status::exit_code() const noexcept -> std::optional<int>
+{
+    return WIFEXITED(status) ? std::optional{ WEXITSTATUS(status) } : std::nullopt;
+}
+
+auto wait_status::terminating_signal() const noexcept -> std::optional<signal_number>
+{
+    if (!WIFSIGNALED(status)) {
+        return std::nullopt;
+    }
+
+    const auto signal = signal_number::from_native(WTERMSIG(status));
+    assert(signal.has_value());
+
+    if (UNLIKELY(!signal)) {
+        return std::nullopt;
+    }
+
+    return *signal;
+}
+
+auto waitpid(pid_t pid, int options) noexcept -> Result<std::optional<wait_result>>
+{
+    int status{ 0 };
+    while (true) {
+        const auto result = ::waitpid(pid, &status, options);
+        if (result > 0) {
+            return wait_result{ result, wait_status{ status } };
+        }
+
+        if (result == 0) {
+            return std::nullopt;
         }
 
         if (errno == EINTR) {
@@ -73,21 +116,19 @@ auto waitpid(pid_t pid, int &status, int options) noexcept -> Result<int>
 
         return unexpected{ make_error_code(errno) };
     }
-
-    __builtin_unreachable();
 }
 
-auto get_exit_code(int status) noexcept -> Result<int>
+auto get_exit_code(wait_status status) noexcept -> Result<int>
 {
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
+    if (const auto code = status.exit_code()) {
+        return *code;
     }
 
-    if (WIFSIGNALED(status)) {
-        return 128 + WTERMSIG(status);
+    if (const auto signal = status.terminating_signal()) {
+        return 128 + signal->native();
     }
 
-    return unexpected(std::make_error_code(std::errc::invalid_argument));
+    return unexpected{ std::make_error_code(std::errc::invalid_argument) };
 }
 
 auto umask(std::filesystem::perms perm) noexcept -> Result<std::filesystem::perms>

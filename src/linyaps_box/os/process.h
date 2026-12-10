@@ -9,8 +9,32 @@
 #include "linyaps_box/os/signal.h"
 
 #include <filesystem>
+#include <optional>
+
+#include <sys/types.h>
 
 namespace linyaps_box::os {
+
+class wait_status
+{
+public:
+    explicit wait_status(int raw_status) noexcept;
+
+    [[nodiscard]] auto native() const noexcept -> int;
+    [[nodiscard]] auto exited() const noexcept -> bool;
+    [[nodiscard]] auto signaled() const noexcept -> bool;
+    [[nodiscard]] auto exit_code() const noexcept -> std::optional<int>;
+    [[nodiscard]] auto terminating_signal() const noexcept -> std::optional<signal_number>;
+
+private:
+    int status;
+};
+
+struct wait_result
+{
+    pid_t pid;
+    wait_status status;
+};
 
 // currently we don't use any pidfd flags
 // support these flags in the future if we need
@@ -21,7 +45,7 @@ namespace linyaps_box::os {
 
 [[nodiscard]] auto kill_process(pid_t pid, signal_number signal) noexcept -> Result<void>;
 
-[[nodiscard]] auto waitpid(pid_t pid, int &status, int options) noexcept -> Result<int>;
+[[nodiscard]] auto waitpid(pid_t pid, int options) noexcept -> Result<std::optional<wait_result>>;
 
 [[nodiscard]] auto set_child_subreaper(bool enabled) noexcept -> Result<void>;
 
@@ -37,6 +61,6 @@ namespace linyaps_box::os {
 
 [[nodiscard]] auto umask(std::filesystem::perms perm) noexcept -> Result<std::filesystem::perms>;
 
-[[nodiscard]] auto get_exit_code(int status) noexcept -> Result<int>;
+[[nodiscard]] auto get_exit_code(wait_status status) noexcept -> Result<int>;
 
 } // namespace linyaps_box::os
