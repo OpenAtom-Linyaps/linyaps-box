@@ -90,15 +90,14 @@ auto container_monitor::enable_signal_forwarding() -> void
     // Without this they'd become zombies — signalfd only delivers SIGCHLD
     // for future events.
     while (true) {
-        int status{ 0 };
-        auto ret = linyaps_box::os::waitpid(-1, status, WNOHANG);
-        if (!ret || *ret == 0) {
+        const auto result = linyaps_box::os::waitpid(-1, WNOHANG);
+        if (!result || !*result) {
             break;
         }
 
-        if (*ret == pid) {
+        if ((*result)->pid == pid) {
             child_exited = true;
-            exit_code = os::throw_if_error(os::get_exit_code(status));
+            exit_code = os::throw_if_error(os::get_exit_code((*result)->status));
         }
     }
 
@@ -127,15 +126,14 @@ auto container_monitor::handle_signals() -> void
           os::throw_if_error(os::signal_number::from_native(static_cast<int>(info.ssi_signo)));
 
         if (signal == os::signal_number::child) {
-            int status{ 0 };
-            auto res = linyaps_box::os::waitpid(-1, status, WNOHANG);
-            if (!res || *res == 0) {
+            const auto res = linyaps_box::os::waitpid(-1, WNOHANG);
+            if (!res || !*res) {
                 continue;
             }
 
-            if (*res == pid) {
+            if ((*res)->pid == pid) {
                 child_exited = true;
-                exit_code = os::throw_if_error(os::get_exit_code(status));
+                exit_code = os::throw_if_error(os::get_exit_code((*res)->status));
             }
 
             continue;
@@ -167,15 +165,18 @@ auto container_monitor::kill_child() noexcept -> int
         return -1;
     }
 
-    int status{ 0 };
-    auto result = linyaps_box::os::waitpid(pid, status, 0);
+    const auto result = linyaps_box::os::waitpid(pid, 0);
     if (!result) {
         const auto &err = result.error();
         LINYAPS_BOX_LOG_ERROR("failed to wait container process: {}", err);
         return -1;
     }
+    if (!*result) {
+        LINYAPS_BOX_LOG_ERROR("wait container process returned no status");
+        return -1;
+    }
 
-    return result.value();
+    return (*result)->pid;
 }
 
 auto container_monitor::enable_io_forwarding(terminal_master pty,

@@ -117,14 +117,11 @@ public:
 
     explicit signal_action(signal_handler fn) noexcept;
 
+    explicit signal_action(const struct sigaction &value) noexcept;
+
     [[nodiscard]] auto native() const noexcept -> const struct sigaction &;
 
 private:
-    friend auto exchange_signal_action(signal_number signal, const signal_action &action) noexcept
-      -> Result<signal_action>;
-
-    explicit signal_action(const struct sigaction &value) noexcept;
-
     struct sigaction action_{ };
 };
 
