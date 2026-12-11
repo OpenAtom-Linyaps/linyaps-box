@@ -10,6 +10,7 @@
 #include "linyaps_box/os/process.h"
 #include "linyaps_box/specconv/capabilities.h"
 #include "linyaps_box/utils/defer.h"
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/std.h>
@@ -37,7 +38,7 @@ unsigned long last_cap()
             throw std::system_error(fd.error(), "failed to open cap_last_cap");
         }
 
-        std::array<char, std::numeric_limits<int>::digits10 + 1> buf{ };
+        utils::chars_buffer_t<int> buf{ };
         auto bytes_read = os::read(fd.value(), utils::as_writable_bytes(utils::span{ buf }));
         if (UNLIKELY(!bytes_read)) {
             throw std::system_error(bytes_read.error(), "failed to read cap_last_cap");

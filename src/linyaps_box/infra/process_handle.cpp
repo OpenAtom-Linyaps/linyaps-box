@@ -7,6 +7,7 @@
 #include "linyaps_box/io/stream.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/process.h"
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
@@ -155,7 +156,7 @@ auto process_handle::open(pid_t pid) -> os::Result<process_handle>
         return os::unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
-    std::array<char, std::numeric_limits<pid_t>::digits10 + 2> buf; // NOLINT
+    utils::chars_buffer_t<pid_t> buf;
     auto [ptr, err] = std::to_chars(buf.begin(), buf.end(), pid);
     if (UNLIKELY(err != std::errc{ })) {
         return os::unexpected{ std::make_error_code(err) };
