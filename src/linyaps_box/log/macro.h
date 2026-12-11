@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "linyaps_box/log/utils.h"
+#include "linyaps_box/log/config.h"
 
 #include <fmt/format.h>
 
@@ -140,11 +140,7 @@ inline auto debug(std::string_view file,
 
 #define LINYAPS_BOX_LOG_ACTIVE_LEVEL LINYAPS_BOX_LOG_LEVEL_DETAIL(LINYAPS_BOX_ACTIVE_LOG_LEVEL_NAME)
 
-#ifndef LINYAPS_BOX_DEFAULT_LOG_LEVEL_NAME
-#  error "LINYAPS_BOX_DEFAULT_LOG_LEVEL_NAME must be defined at preprocessing time"
-#endif
-
-#define LINYAPS_BOX_LOG_DEFAULT_LEVEL ::linyaps_box::log::level::LINYAPS_BOX_DEFAULT_LOG_LEVEL_NAME
+#define LINYAPS_BOX_LOG_DEFAULT_LEVEL ::linyaps_box::log::default_level
 
 // FATAL/ERROR are always compiled in
 #define LINYAPS_BOX_LOG_FATAL(...)                                                             \
