@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "linyaps_box/utils/enum_traits.h"
+
 #include <chrono>
 #include <cstdint>
 #include <string_view>
@@ -23,10 +25,23 @@ enum class level : std::uint8_t {
     debug,
 };
 
+LINYAPS_REGISTER_ENUM_TABLE(level,
+                            5,
+                            { level::fatal, "fatal" },
+                            { level::error, "error" },
+                            { level::warn, "warn" },
+                            { level::info, "info" },
+                            { level::debug, "debug" })
+
 enum class output_format : std::uint8_t {
     text,
     json,
 };
+
+LINYAPS_REGISTER_ENUM_TABLE(output_format,
+                            2,
+                            { output_format::text, "text" },
+                            { output_format::json, "json" })
 
 constexpr auto log_basename(std::string_view path) noexcept -> std::string_view
 {

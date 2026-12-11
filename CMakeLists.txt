@@ -343,6 +343,7 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/log/formatter.cpp
     src/linyaps_box/log/logger.cpp
     src/linyaps_box/log/sink_factory.cpp
+    src/linyaps_box/log/sink_spec.cpp
     src/linyaps_box/log/sinks/file_sink.cpp
     src/linyaps_box/log/sinks/journald_sink.cpp
     src/linyaps_box/log/sinks/stderr_sink.cpp
