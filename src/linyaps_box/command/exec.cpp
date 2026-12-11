@@ -41,7 +41,7 @@ auto exec_command::configure(CLI::App &cmd) & -> void
       .add_option("-e,--env",
                   envs,
                   "Environment variables to set, use -e KEY=VALUE -e KEY2=VALUE2 for multiple")
-      ->type_name("ENV")
+      ->option_text("ENV")
       ->type_size(1)
       ->allow_extra_args(false)
       ->check(
@@ -60,7 +60,7 @@ auto exec_command::configure(CLI::App &cmd) & -> void
       .add_option("--preserve-fds",
                   preserve_fds,
                   "Pass N additional file descriptors to the container")
-      ->type_name("N")
+      ->option_text("N")
       ->check(CLI::NonNegativeNumber)
       ->default_val(0);
 
@@ -83,7 +83,7 @@ auto exec_command::configure(CLI::App &cmd) & -> void
                   "When given, it is the complete process "
                   "spec: --env/--cwd/-u/-t/--cap/COMMAND are "
                   "ignored")
-      ->type_name("FILE")
+      ->option_text("FILE")
       ->check(CLI::ExistingFile);
     cmd.add_option("CONTAINER", ID, "Container ID")->required();
     cmd.add_option("COMMAND", command, "Command to execute");

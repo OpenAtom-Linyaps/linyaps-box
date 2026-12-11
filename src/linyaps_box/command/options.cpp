@@ -46,24 +46,39 @@ auto default_root_path() -> std::filesystem::path
 auto register_execution(CLI::App &app, command::execution_options &opts) -> void
 {
     app.add_option("--root", opts.root, "Root directory for storage of container state")
+      ->option_text("PATH")
       ->default_val(default_root_path());
 
-    app.add_option("--cgroup-manager", opts.manager, "Cgroup manager to use")
-      ->type_name("MANAGER")
+    app
+      .add_option("--cgroup-manager",
+                  opts.manager,
+                  "Cgroup manager to use (cgroupfs, systemd, disabled)")
+      ->option_text("MANAGER")
       ->transform(enum_transformer<linyaps_box::cgroup_manager_t>(false))
       ->default_str(std::string{ enum_name(opts.manager) });
+}
+
+auto log_level_alias(std::string &input) -> std::string // NOLINT
+{
+    // This alias is for compatibility with crun.
+    if (linyaps_box::utils::equals_ignore_ascii_case(input, "warning")) {
+        input = "warn";
+    }
+
+    return { };
 }
 
 auto register_logging(CLI::App &app, command::logging_options &opts) -> void
 {
     app.add_option("--log-level", opts.level, "Set log level (fatal/error/warn/info/debug)")
-      ->type_name("LEVEL")
+      ->option_text("LEVEL")
       ->transform(enum_transformer<linyaps_box::log::level>(true))
+      ->transform(CLI::Validator(log_level_alias, "", ""))
       ->envname("LINYAPS_BOX_LOG_LEVEL")
       ->default_str(std::string{ enum_name(opts.level) });
 
-    app.add_option("--log-format", opts.format, "Set log format: text (default) or json")
-      ->type_name("FORMAT")
+    app.add_option("--log-format", opts.format, "Set log format: text or json")
+      ->option_text("FORMAT")
       ->envname("LINYAPS_BOX_LOG_FORMAT")
       ->transform(enum_transformer<linyaps_box::log::output_format>(true))
       ->default_str(std::string{ enum_name(opts.format) });
@@ -132,7 +147,7 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
 
     try {
         app.set_version_flag("-v,--version",
-                             fmt::format("ll-box version {}\nspec {}",
+                             fmt::format("ll-box version {}\nspec: {}",
                                          LINYAPS_BOX_VERSION,
                                          linyaps_box::config::oci_config::version));
         // Allow zero commands so an unrecognized command can be reported as

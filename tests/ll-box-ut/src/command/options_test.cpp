@@ -142,6 +142,13 @@ TEST(CommandParse, LogDestinationFile)
     EXPECT_EQ(outcome->logging.destinations[0].target, path.string());
 }
 
+TEST(CommandParse, LogLevelAcceptsWarningAlias)
+{
+    auto outcome = parse({ "ll-box", "--log-level", "warning", "list" });
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->logging.level, linyaps_box::log::level::warn);
+}
+
 TEST(CommandParse, UnknownOption)
 {
     auto outcome = parse({ "ll-box", "--bogus" });

@@ -18,6 +18,7 @@ auto run_command::configure(CLI::App &cmd) & -> void
 {
     cmd.add_option("CONTAINER", ID, "The container ID")->required();
     cmd.add_option("-b,--bundle", bundle, "Path to the OCI bundle")
+      ->option_text("PATH")
       ->default_str(".")
       ->check(CLI::ExistingDirectory);
     cmd.add_option("-f,--config", config, "Override the configuration file to use")
@@ -27,7 +28,7 @@ auto run_command::configure(CLI::App &cmd) & -> void
       .add_option("--preserve-fds",
                   preserve_fds,
                   "Pass N additional file descriptors to the container")
-      ->type_name("N")
+      ->option_text("N")
       ->check(CLI::NonNegativeNumber)
       ->default_val(0);
     cmd
@@ -35,7 +36,7 @@ auto run_command::configure(CLI::App &cmd) & -> void
                   console_socket,
                   "Path to an unix socket that will receive the master end of the console's "
                   "pseudoterminal")
-      ->type_name("SOCKET");
+      ->option_text("SOCKET");
 }
 
 auto run_command::execute(const execution_options &execution) && -> int
