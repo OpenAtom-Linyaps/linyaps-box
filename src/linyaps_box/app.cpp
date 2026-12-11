@@ -4,41 +4,41 @@
 
 #include "linyaps_box/app.h"
 
-#include "linyaps_box/command/exec.h"
-#include "linyaps_box/command/kill.h"
-#include "linyaps_box/command/list.h"
-#include "linyaps_box/command/run.h"
+#include "linyaps_box/command/options.h"
 #include "linyaps_box/log/logger.h"
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/log/sink_factory.h"
-#include "linyaps_box/utils/utils.h"
 
 #include <fmt/ostream.h>
 
 #include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace linyaps_box {
 
 namespace {
 
-auto initialize_logger(const linyaps_box::command::global_options &opts) -> bool
+auto initialize_logger(linyaps_box::command::logging_options opts) -> bool
 try {
     auto &logger = log::global_logger::instance();
-    logger.set_level(opts.log_level);
+    logger.set_level(opts.level);
 
-    const auto fmt = opts.log_format;
+    const auto fmt = opts.format;
 
-    if (opts.log.empty()) {
+    if (opts.destinations.empty()) {
         std::vector<std::unique_ptr<log::sink>> sinks;
-        sinks.push_back(log::make_sink("stderr", fmt, false));
+        sinks.push_back(
+          log::make_sink(log::sink_spec{ log::sink_spec::kind::stderr_, { } }, fmt, false));
         logger.set_sinks(std::move(sinks));
         return true;
     }
 
     std::vector<std::unique_ptr<log::sink>> sinks;
-    sinks.reserve(opts.log.size());
-    for (const auto &spec_str : opts.log) {
-        sinks.push_back(log::make_sink(spec_str, fmt, opts.cee_syslog));
+    sinks.reserve(opts.destinations.size());
+    for (auto &spec : opts.destinations) {
+        sinks.push_back(log::make_sink(std::move(spec), fmt, opts.cee_syslog));
     }
 
     logger.set_sinks(std::move(sinks));
@@ -58,42 +58,19 @@ try {
 // https://github.com/opencontainers/runtime-tools/blob/v0.9.0/docs/command-line-interface.md
 auto main(int argc, char **argv) noexcept -> int
 {
-    auto result = command::parse(argc, argv);
-    if (!result) {
-        return EXIT_FAILURE;
+    auto outcome = command::parse(argc, argv);
+    if (!outcome) {
+        return outcome.error();
     }
 
-    auto &opts = *result;
+    auto &opts = *outcome;
 
-    // --help / --version: no logger initialization, no side effects
-    if (std::holds_alternative<std::monostate>(opts.subcommand_opt)) {
-        return EXIT_SUCCESS;
-    }
-
-    if (!initialize_logger(opts.global)) {
+    if (!initialize_logger(std::move(opts.logging))) {
         return EXIT_FAILURE;
     }
 
     try {
-        return std::visit(utils::Overload{
-                            [&opts](const command::list_options &list) -> int {
-                                return command::list(list, opts.global);
-                            },
-                            [&opts](command::exec_options &exec) -> int {
-                                return command::exec(std::move(exec), opts.global);
-                            },
-                            [&opts](const command::kill_options &kill) -> int {
-                                return command::kill(kill, opts.global);
-                            },
-                            [&opts](const command::run_options &run) -> int {
-                                return command::run(run, opts.global);
-                            },
-                            [](const std::monostate &) -> int {
-                                // just for exhausting variant
-                                return EXIT_SUCCESS;
-                            },
-                          },
-                          opts.subcommand_opt);
+        return command::execute(std::move(opts.subcommand), opts.execution);
     } catch (const std::exception &e) {
         LINYAPS_BOX_LOG_ERROR("Error: {}", e.what());
         return EXIT_FAILURE;

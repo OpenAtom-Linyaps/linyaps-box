@@ -1,87 +1,45 @@
-// SPDX-FileCopyrightText: 2022 - 2026 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #pragma once
 
-#include "linyaps_box/log/utils.h"
-#include "linyaps_box/os/signal.h"
+#include "linyaps_box/command/common.h"
+#include "linyaps_box/command/exec.h"
+#include "linyaps_box/command/kill.h"
+#include "linyaps_box/command/list.h"
+#include "linyaps_box/command/run.h"
+#include "linyaps_box/log/config.h"
+#include "linyaps_box/log/sink_spec.h"
 
-#include <linyaps_box/cgroup_manager.h>
+#include <zeus/expected.hpp>
 
-#include <cstdint>
-#include <filesystem>
-#include <optional>
-#include <string>
 #include <variant>
 #include <vector>
 
-#include <sys/types.h>
-
 namespace linyaps_box::command {
 
-struct global_options
+using commands = std::variant<list_command, run_command, exec_command, kill_command>;
+
+struct logging_options
 {
-    std::filesystem::path root;
-    std::vector<std::string> log;
-    log::level log_level;
-    log::output_format log_format;
+    std::vector<log::sink_spec> destinations;
+    log::level level{ log::default_level };
+    log::output_format format{ log::output_format::text };
     bool cee_syslog{ false };
-    cgroup_manager_t manager{ cgroup_manager_t::disabled };
-};
-
-struct list_options
-{
-    enum class output_format_t : std::uint8_t { table, json };
-
-    output_format_t output_format{ output_format_t::table };
-};
-
-struct user_spec
-{
-    uid_t uid{ };
-    gid_t gid{ };
-};
-
-struct exec_options
-{
-    std::optional<std::filesystem::path> console_socket;
-    std::optional<std::filesystem::path> process_file;
-    std::optional<std::filesystem::path> cwd;
-    std::optional<std::vector<std::string>> caps;
-    std::string ID;
-    std::vector<std::string> envs;
-    std::vector<std::string> command;
-    std::optional<user_spec> user;
-    unsigned int preserve_fds{ 0 };
-    bool no_new_privs{ false };
-    bool tty{ false };
-};
-
-struct run_options
-{
-    std::optional<std::filesystem::path> console_socket;
-    std::filesystem::path bundle;
-    std::filesystem::path config;
-    std::string ID;
-    unsigned int preserve_fds{ 0 };
-};
-
-struct kill_options
-{
-    std::string container;
-    os::signal_number signal{ os::signal_number::term };
 };
 
 struct options
 {
-    using subcommand_opt_t =
-      std::variant<std::monostate, list_options, exec_options, run_options, kill_options>;
-
-    subcommand_opt_t subcommand_opt;
-    global_options global;
+    commands subcommand;
+    execution_options execution;
+    logging_options logging;
 };
 
-auto parse(int argc, char **argv) noexcept -> std::optional<options>;
+using parse_outcome = zeus::expected<options, int>;
+
+[[nodiscard]] auto parse(int argc, char **argv) -> parse_outcome;
+
+[[nodiscard]] auto execute(commands cmd, const execution_options &execution) -> int;
 
 } // namespace linyaps_box::command

@@ -1,22 +1,37 @@
-// SPDX-FileCopyrightText: 2022 - 2026 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "linyaps_box/command/list.h"
 
+#include "linyaps_box/command/enum_option.h"
 #include "linyaps_box/container_status.h"
 #include "linyaps_box/runtime.h"
 #include "linyaps_box/status_directory_manager.h"
 #include "linyaps_box/utils/date.h"
 
+#include <CLI/CLI.hpp>
 #include <fmt/std.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <array>
+#include <string_view>
+#include <utility>
+
 namespace linyaps_box::command {
 
-auto list(const list_options &options, const global_options &global) -> int
+auto list_command::configure(CLI::App &cmd) & -> void
 {
-    status_directory_manager mgr(global.root);
+    cmd.add_option("-f,--format", output_format, "Specify the output format")
+      ->type_name("FORMAT")
+      ->transform(enum_transformer<output_format_t>(false))
+      ->default_str(std::string{ enum_name(output_format) });
+}
+
+auto list_command::execute(const execution_options &execution) const && -> int
+{
+    status_directory_manager mgr(execution.root);
     runtime_t runtime(std::move(mgr));
 
     const auto &containers = runtime.containers();
@@ -27,7 +42,7 @@ auto list(const list_options &options, const global_options &global) -> int
         statuses.emplace_back(container.status());
     }
 
-    if (options.output_format == list_options::output_format_t::json) {
+    if (output_format == output_format_t::json) {
         auto j = nlohmann::json::array();
         auto *ptr = j.get_ptr<nlohmann::json::array_t *>();
         ptr->reserve(statuses.size());

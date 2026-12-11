@@ -1,13 +1,28 @@
-// SPDX-FileCopyrightText: 2022-2026 UnionTech Software Technology Co., Ltd.
+// SPDX-FileCopyrightText: 2024 - 2026 UnionTech Software Technology Co., Ltd.
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #pragma once
 
-#include "linyaps_box/command/options.h"
+#include "linyaps_box/command/common.h"
+#include "linyaps_box/os/signal.h"
+
+#include <string>
+#include <string_view>
 
 namespace linyaps_box::command {
 
-[[nodiscard]] auto kill(const kill_options &options, const global_options &global) -> int;
+struct kill_command
+{
+    static constexpr std::string_view name = "kill";
+    static constexpr std::string_view description =
+      "Send the specified signal to the container init process";
+
+    std::string container;
+    os::signal_number signal{ os::signal_number::term };
+
+    auto configure(CLI::App &cmd) & -> void;
+    [[nodiscard]] auto execute(const execution_options &execution) && -> int;
+};
 
 } // namespace linyaps_box::command

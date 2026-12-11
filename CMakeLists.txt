@@ -292,6 +292,7 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/command/kill.cpp
     src/linyaps_box/command/list.cpp
     src/linyaps_box/command/options.cpp
+    src/linyaps_box/command/parsers.cpp
     src/linyaps_box/command/run.cpp
     src/linyaps_box/config/block_io.cpp
     src/linyaps_box/config/capabilities.cpp
@@ -521,11 +522,13 @@ list(
     nlohmann_json::nlohmann_json
 )
 
-# Need a fix which was introduced after 2.6.0
-# https://github.com/CLIUtils/CLI11/commit/7ff65c16f272ea8f0d98bb6458740f626c8924cb
+# Supported CLI11 baseline is 2.4.1. The uint8_t/int8_t enum formatting fix
+# (upstream 7ff65c16, numeric enums printed as raw chars) is not required:
+# enum options use command::enum_transformer + default_str and never go
+# through CLI11's enum value_string/default_val path.
 linyaps_box_dependency(
     CLI11
-    2.6.0
+    2.4.1
     CLIUtils/CLI11
     2.7.2
     cbd58a3696887b34c70949aef21a71735a0c2ad5
