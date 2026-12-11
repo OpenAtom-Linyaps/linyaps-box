@@ -2308,6 +2308,20 @@ int container::run(run_container_options_t options)
 
         umask(0);
 
+        if (UNLIKELY(!config.process_)) {
+            throw std::runtime_error("'process' is required for running a container");
+        }
+
+        const bool terminal = config.process_->terminal.value_or(false);
+        if (!terminal && options.console_socket) {
+            throw std::runtime_error("--console-socket requires a terminal process");
+        }
+
+        std::optional<infra::unix_socket> console_socket;
+        if (terminal && options.console_socket) {
+            console_socket = infra::unix_socket::connect(*options.console_socket);
+        }
+
         // TODO: cgroup preenter
         auto [child_pid, sync] = runtime_ns::start_container_process(*this, options);
 
@@ -2358,16 +2372,15 @@ int container::run(run_container_options_t options)
         runtime_ns::wait_create_container_result(*this, sync);
 
         std::optional<terminal_master> master;
-        if (config.process_->terminal.value_or(false)) {
+        if (terminal) {
             auto console_inc = sync.drain_logs();
             std::visit(utils::Overload{
                          [&](const protocol::msg::console_fd &) {
                              auto fds = console_inc.take_fds();
                              auto master_fd = std::move(fds.front());
 
-                             if (options.console_socket) {
-                                 os::throw_if_error(
-                                   options.console_socket->send_fd(master_fd.ref()));
+                             if (console_socket) {
+                                 os::throw_if_error(console_socket->send_fd(master_fd.ref()));
                              } else {
                                  master = terminal_master{ std::move(master_fd) };
                              }

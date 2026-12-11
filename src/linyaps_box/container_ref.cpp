@@ -7,6 +7,7 @@
 #include "linyaps_box/config/oci_config.h"
 #include "linyaps_box/container_monitor.h"
 #include "linyaps_box/infra/process_handle.h"
+#include "linyaps_box/infra/unix_socket.h"
 #include "linyaps_box/log/logger.h"
 #include "linyaps_box/log/macro.h"
 #include "linyaps_box/os/fs.h" // IWYU pragma: keep
@@ -140,7 +141,7 @@ auto resolve_final_process(linyaps_box::exec_container_option &option,
 void child_setup_terminal(const linyaps_box::config::process &proc,
                           protocol::child_message_channel &sync)
 {
-    if (!proc.terminal) {
+    if (!proc.terminal.value_or(false)) {
         return;
     }
 
@@ -539,6 +540,16 @@ auto container_ref::exec(exec_container_option option) const -> int
 
     config::validate(proc);
 
+    const bool terminal = proc.terminal.value_or(false);
+    if (UNLIKELY(!terminal && option.console_socket)) {
+        throw std::runtime_error("--console-socket requires a terminal process");
+    }
+
+    std::optional<infra::unix_socket> console_socket;
+    if (terminal && option.console_socket) {
+        console_socket = infra::unix_socket::connect(*option.console_socket);
+    }
+
     auto [parent_chan, child_chan] = protocol::create_message_socketpair();
 
     const auto child = ::fork();
@@ -548,15 +559,15 @@ auto container_ref::exec(exec_container_option option) const -> int
 
     if (child == 0) {
         parent_chan.close();
-        option.console_socket.reset();
+        console_socket.reset();
 
         exec_child_process(target_pid, config, proc, option.preserve_fds, std::move(child_chan));
     }
 
     child_chan.close();
     return exec_parent_process(std::move(parent_chan),
-                               proc.terminal.value_or(false),
-                               std::move(option.console_socket),
+                               terminal,
+                               std::move(console_socket),
                                !proc.console_size_.has_value());
 }
 

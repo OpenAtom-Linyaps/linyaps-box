@@ -7,7 +7,6 @@
 #include "linyaps_box/cgroup_manager.h"
 #include "linyaps_box/config/oci_config.h"
 #include "linyaps_box/container_ref.h"
-#include "linyaps_box/infra/unix_socket.h"
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/status_directory.h"
 
@@ -23,7 +22,7 @@ struct create_container_options_t
 
 struct run_container_options_t
 {
-    std::optional<infra::unix_socket> console_socket;
+    std::optional<std::filesystem::path> console_socket;
     unsigned int preserve_fds;
 };
 
