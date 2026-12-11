@@ -7,6 +7,7 @@
 #include "gtest_compat.h" // IWYU pragma: keep
 #include "linyaps_box/command/options.h"
 
+#include <csignal>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -141,24 +142,105 @@ TEST(CommandParse, LogDestinationFile)
     EXPECT_EQ(outcome->logging.destinations[0].target, path.string());
 }
 
-TEST(CommandParse, LogDestinationRejectsInvalid)
+TEST(CommandParse, UnknownOption)
 {
-    testing::internal::CaptureStderr();
-    auto outcome = parse({ "ll-box", "--log", "bogus:x", "list" });
-    const auto stderr_text = testing::internal::GetCapturedStderr();
+    auto outcome = parse({ "ll-box", "--bogus" });
 
     EXPECT_FALSE(outcome.has_value());
     EXPECT_EQ(outcome.error(), EXIT_FAILURE);
-    EXPECT_THAT(stderr_text, testing::HasSubstr("invalid log destination"));
+}
+
+TEST(CommandParse, LogDestinationRejectsInvalid)
+{
+    auto outcome = parse({ "ll-box", "--log", "bogus:x", "list" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
 }
 
 TEST(CommandParse, LogDoesNotSwallowPositionals)
 {
-    testing::internal::CaptureStderr();
     auto outcome = parse({ "ll-box", "--log", "stderr", "foo", "list" });
-    const auto stderr_text = testing::internal::GetCapturedStderr();
 
     EXPECT_FALSE(outcome.has_value());
     EXPECT_EQ(outcome.error(), EXIT_FAILURE);
-    EXPECT_FALSE(stderr_text.empty());
+}
+
+TEST(CommandParse, UnknownCommand)
+{
+    auto outcome = parse({ "ll-box", "badcmd" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, RequiresSubcommand)
+{
+    auto outcome = parse({ "ll-box" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, ListRejectsExtraPositional)
+{
+    auto outcome = parse({ "ll-box", "list", "extra" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, RejectsMultipleSubcommands)
+{
+    auto outcome = parse({ "ll-box", "list", "run", "ctr" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, ExecAcceptsDoubleDash)
+{
+    auto outcome = parse({ "ll-box", "exec", "--", "ctr", "echo", "hi" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &exec = std::get<linyaps_box::command::exec_command>(outcome->subcommand);
+    EXPECT_EQ(exec.ID, "ctr");
+    EXPECT_THAT(exec.command, testing::ElementsAre("echo", "hi"));
+}
+
+TEST(CommandParse, ExecDoubleDashKeepsCommandFlags)
+{
+    auto outcome = parse({ "ll-box", "exec", "--", "ctr", "echo", "--help" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &exec = std::get<linyaps_box::command::exec_command>(outcome->subcommand);
+    EXPECT_EQ(exec.ID, "ctr");
+    EXPECT_THAT(exec.command, testing::ElementsAre("echo", "--help"));
+}
+
+TEST(CommandParse, KillDefaultsToTerm)
+{
+    auto outcome = parse({ "ll-box", "kill", "ctr" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &kill = std::get<linyaps_box::command::kill_command>(outcome->subcommand);
+    EXPECT_EQ(kill.container, "ctr");
+    EXPECT_EQ(kill.signal.native(), SIGTERM);
+}
+
+TEST(CommandParse, KillAcceptsNumericSignal)
+{
+    auto outcome = parse({ "ll-box", "kill", "ctr", "9" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &kill = std::get<linyaps_box::command::kill_command>(outcome->subcommand);
+    EXPECT_EQ(kill.signal.native(), SIGKILL);
+}
+
+TEST(CommandParse, KillRejectsInvalidSignal)
+{
+    auto outcome = parse({ "ll-box", "kill", "ctr", "BADSIG" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
 }

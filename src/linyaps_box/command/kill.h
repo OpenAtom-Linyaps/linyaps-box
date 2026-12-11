@@ -22,7 +22,7 @@ struct kill_command
     os::signal_number signal{ os::signal_number::term };
 
     auto configure(CLI::App &cmd) & -> void;
-    [[nodiscard]] auto execute(const execution_options &execution) && -> int;
+    [[nodiscard]] auto execute(const execution_options &execution) const && -> int;
 };
 
 } // namespace linyaps_box::command

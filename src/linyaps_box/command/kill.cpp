@@ -7,6 +7,7 @@
 #include "linyaps_box/command/parsers.h"
 #include "linyaps_box/runtime.h"
 #include "linyaps_box/status_directory_manager.h"
+#include "linyaps_box/utils/utils.h"
 
 #include <CLI/CLI.hpp>
 
@@ -17,13 +18,13 @@ auto kill_command::configure(CLI::App &cmd) & -> void
     cmd.add_option("CONTAINER", container, "The container ID")->required();
 
     const auto set_signal = [this](const CLI::results_t &results) {
-        if (results.size() != 1) {
-            return false;
+        if (UNLIKELY(results.size() != 1)) {
+            throw CLI::ValidationError("SIGNAL", "expected exactly one signal");
         }
 
         const auto parsed_signal = linyaps_box::command::parse_signal(results.front());
-        if (!parsed_signal) {
-            return false;
+        if (UNLIKELY(!parsed_signal)) {
+            throw CLI::ValidationError("SIGNAL", "invalid signal: " + results.front());
         }
 
         signal = *parsed_signal;
@@ -33,7 +34,7 @@ auto kill_command::configure(CLI::App &cmd) & -> void
     cmd.add_option("SIGNAL", set_signal, "Signal to send")->type_name("SIGNAL");
 }
 
-auto kill_command::execute(const execution_options &execution) && -> int
+auto kill_command::execute(const execution_options &execution) const && -> int
 {
     status_directory_manager mgr(execution.root);
     runtime_t runtime(std::move(mgr));
