@@ -134,6 +134,57 @@ TEST(CommandParse, LogDestinationsAccumulate)
     EXPECT_EQ(destinations[1].target, "x");
 }
 
+TEST(CommandParse, AcceptsSingleSyslogDestination)
+{
+    auto outcome =
+      parse({ "ll-box", "--log", "syslog:a", "--log", "file:/tmp/ll-box.log", "list" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &destinations = outcome->logging.destinations;
+    ASSERT_THAT(destinations, testing::SizeIs(2));
+    EXPECT_EQ(destinations[0].type, linyaps_box::log::sink_spec::kind::syslog);
+    EXPECT_EQ(destinations[1].type, linyaps_box::log::sink_spec::kind::file);
+}
+
+TEST(CommandParse, AcceptsOneOfEachDestination)
+{
+    auto outcome = parse({ "ll-box",
+                           "--log",
+                           "stderr",
+                           "--log",
+                           "file:/tmp/ll-box.log",
+                           "--log",
+                           "syslog:x",
+                           "list" });
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_THAT(outcome->logging.destinations, testing::SizeIs(3));
+}
+
+TEST(CommandParse, RejectsDuplicateStderrDestinations)
+{
+    auto outcome = parse({ "ll-box", "--log", "stderr", "--log", "stderr", "list" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, RejectsDuplicateFileDestinations)
+{
+    auto outcome =
+      parse({ "ll-box", "--log", "file:/tmp/ll-box-a.log", "--log", "/tmp/ll-box-b.log", "list" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
+TEST(CommandParse, RejectsMultipleSyslogDestinations)
+{
+    auto outcome = parse({ "ll-box", "--log", "syslog:a", "--log", "syslog:b", "list" });
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+}
+
 TEST(CommandParse, LogDestinationFromEnvironment)
 {
     const scoped_env env("LINYAPS_BOX_LOG_DESTINATION", "stderr");

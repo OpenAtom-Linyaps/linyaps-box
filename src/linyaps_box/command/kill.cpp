@@ -34,16 +34,14 @@ auto kill_command::execute(const execution_options &execution) const && -> int
     status_directory_manager mgr(execution.root);
     runtime_t runtime(std::move(mgr));
     const auto &containers = runtime.containers();
-    for (const auto &[id, ref] : containers) {
-        if (id != container) {
-            continue;
-        }
 
-        ref.kill(signal);
-        return 0;
+    const auto dest = containers.find(container);
+    if (UNLIKELY(dest == containers.cend())) {
+        throw std::runtime_error("container not found");
     }
 
-    throw std::runtime_error("container not found");
+    dest->second.kill(signal);
+    return 0;
 }
 
 } // namespace linyaps_box::command
