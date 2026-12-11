@@ -33,6 +33,9 @@ struct exec_command
     bool tty{ false };
 
     auto configure(CLI::App &cmd) & -> void;
+
+    auto validate() -> void { }
+
     [[nodiscard]] auto execute(const execution_options &execution) && -> int;
 };
 

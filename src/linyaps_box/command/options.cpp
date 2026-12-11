@@ -223,6 +223,14 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
             throw CLI::ExtrasError(app.remaining());
         }
 
+        // Unknown options and extra arguments at both levels are rejected
+        // before semantic validation can mask them.
+        std::visit(
+          [](auto &cmd) {
+              cmd.validate();
+          },
+          *selected);
+
         return command::options{
             std::move(selected).value(),
             std::move(execution),

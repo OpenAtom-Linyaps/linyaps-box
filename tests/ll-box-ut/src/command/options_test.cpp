@@ -14,7 +14,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace {
@@ -37,6 +36,13 @@ struct exec_case
     std::vector<std::string> flags;
     std::vector<std::string> expected_envs;
     std::size_t expected_caps;
+};
+
+struct unknown_option_case
+{
+    std::string_view name;
+    std::vector<std::string> args;
+    std::string_view option;
 };
 
 class CommandParseTest : public testing::TestWithParam<exec_case>
@@ -243,6 +249,41 @@ TEST(CommandParse, KillAcceptsNumericSignal)
     const auto &kill = std::get<linyaps_box::command::kill_command>(outcome->subcommand);
     EXPECT_EQ(kill.signal.native(), SIGKILL);
 }
+
+class KillUnknownOptionTest : public testing::TestWithParam<unknown_option_case>
+{
+};
+
+TEST_P(KillUnknownOptionTest, ReportsUnknownOptionBeforeInvalidSignal)
+{
+    testing::internal::CaptureStderr();
+    auto outcome = parse(GetParam().args);
+    const auto stderr_text = testing::internal::GetCapturedStderr();
+
+    EXPECT_FALSE(outcome.has_value());
+    EXPECT_EQ(outcome.error(), EXIT_FAILURE);
+    EXPECT_THAT(stderr_text, testing::HasSubstr(std::string{ GetParam().option }));
+    EXPECT_THAT(stderr_text, testing::Not(testing::HasSubstr("invalid signal")));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  Kill,
+  KillUnknownOptionTest,
+  testing::Values(
+    unknown_option_case{
+      "ParentOption", { "ll-box", "--bogus", "kill", "ctr", "BADSIG" }, "--bogus" },
+    unknown_option_case{
+      "ChildOptionBeforeContainer", { "ll-box", "kill", "--bogus", "ctr", "BADSIG" }, "--bogus" },
+    unknown_option_case{
+      "ChildOptionAfterContainer", { "ll-box", "kill", "ctr", "BADSIG", "--bogus" }, "--bogus" },
+    unknown_option_case{ "UnsupportedSignalOption",
+                         { "ll-box", "kill", "--signal", "KILL", "ctr", "BADSIG" },
+                         "--signal" },
+    unknown_option_case{
+      "UnsupportedShortSignalOption", { "ll-box", "kill", "-s", "KILL", "ctr", "BADSIG" }, "-s" }),
+  [](const testing::TestParamInfo<unknown_option_case> &info) {
+      return std::string{ info.param.name };
+  });
 
 TEST(CommandParse, KillRejectsInvalidSignal)
 {

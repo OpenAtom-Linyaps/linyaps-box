@@ -25,6 +25,9 @@ struct run_command
     unsigned int preserve_fds{ 0 };
 
     auto configure(CLI::App &cmd) & -> void;
+
+    auto validate() -> void { }
+
     [[nodiscard]] auto execute(const execution_options &execution) && -> int;
 };
 

@@ -22,6 +22,9 @@ struct list_command
     output_format_t output_format{ output_format_t::table };
 
     auto configure(CLI::App &cmd) & -> void;
+
+    auto validate() -> void { }
+
     [[nodiscard]] auto execute(const execution_options &execution) const && -> int;
 };
 
