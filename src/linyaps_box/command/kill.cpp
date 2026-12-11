@@ -15,23 +15,18 @@ namespace linyaps_box::command {
 
 auto kill_command::configure(CLI::App &cmd) & -> void
 {
-    cmd.add_option("CONTAINER", container, "The container ID")->required();
+    cmd.add_option("CONTAINER", container, "The container name")->required();
+    cmd.add_option("SIGNAL", signal_text, "Signal to send (default: TERM)")->type_name("SIGNAL");
+}
 
-    const auto set_signal = [this](const CLI::results_t &results) {
-        if (UNLIKELY(results.size() != 1)) {
-            throw CLI::ValidationError("SIGNAL", "expected exactly one signal");
-        }
+auto kill_command::validate() -> void
+{
+    const auto parsed_signal = linyaps_box::command::parse_signal(signal_text);
+    if (UNLIKELY(!parsed_signal)) {
+        throw CLI::ValidationError("SIGNAL", "invalid signal: " + signal_text);
+    }
 
-        const auto parsed_signal = linyaps_box::command::parse_signal(results.front());
-        if (UNLIKELY(!parsed_signal)) {
-            throw CLI::ValidationError("SIGNAL", "invalid signal: " + results.front());
-        }
-
-        signal = *parsed_signal;
-        return true;
-    };
-
-    cmd.add_option("SIGNAL", set_signal, "Signal to send")->type_name("SIGNAL");
+    signal = *parsed_signal;
 }
 
 auto kill_command::execute(const execution_options &execution) const && -> int
