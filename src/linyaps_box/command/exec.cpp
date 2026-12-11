@@ -83,8 +83,7 @@ auto exec_command::configure(CLI::App &cmd) & -> void
                   "Scalar command-line process options (--cwd, -u, -t, --no-new-privs) "
                   "replace the loaded values, --env and --cap extend them, and COMMAND "
                   "replaces args.")
-      ->option_text("FILE")
-      ->check(CLI::ExistingFile);
+      ->option_text("FILE");
     cmd.add_option("CONTAINER", ID, "Container ID")->required();
     cmd.add_option("COMMAND", command, "Command to execute");
     cmd.callback([this] {

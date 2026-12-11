@@ -19,8 +19,7 @@ auto run_command::configure(CLI::App &cmd) & -> void
     cmd.add_option("CONTAINER", ID, "The container ID")->required();
     cmd.add_option("-b,--bundle", bundle, "Path to the OCI bundle")
       ->option_text("PATH")
-      ->default_str(".")
-      ->check(CLI::ExistingDirectory);
+      ->default_str(".");
     cmd.add_option("-f,--config", config, "Override the configuration file to use")
       ->type_name("FILE")
       ->default_str("config.json");
