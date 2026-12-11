@@ -54,11 +54,9 @@ auto resolve_final_process(linyaps_box::exec_container_option &option,
                            const linyaps_box::config::oci_config &config)
   -> linyaps_box::config::process &
 {
-    if (option.proc) {
-        return *option.proc;
+    if (!option.proc) {
+        option.proc = config.process_ ? *config.process_ : linyaps_box::config::process{ };
     }
-
-    option.proc = config.process_ ? *config.process_ : linyaps_box::config::process{ };
 
     auto &proc = *option.proc;
 

@@ -18,20 +18,17 @@ namespace linyaps_box {
 
 struct exec_container_option
 {
-    unsigned int preserve_fds{ 0 };
     std::optional<config::process> proc;
-
-    // Per-field overrides applied on top of option.proc or config.json's config::process:
-    std::optional<uid_t> uid;
-    std::optional<gid_t> gid;
     std::optional<std::filesystem::path> cwd;
-    std::optional<bool> tty;
-    std::optional<bool> no_new_privs;
+    std::optional<std::vector<std::string>> caps;
     std::vector<std::string> extra_envs;
     std::vector<std::string> command;
-    std::optional<std::vector<std::string>> caps;
-
     std::optional<infra::unix_socket> console_socket;
+    std::optional<uid_t> uid;
+    std::optional<gid_t> gid;
+    unsigned int preserve_fds{ 0 };
+    std::optional<bool> tty;
+    std::optional<bool> no_new_privs;
 };
 
 class container_ref
