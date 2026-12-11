@@ -32,6 +32,7 @@ try {
         std::vector<std::unique_ptr<log::sink>> sinks;
         sinks.push_back(
           log::make_sink(log::sink_spec{ log::sink_spec::kind::stderr_, { } }, fmt, false));
+
         logger.set_sinks(std::move(sinks));
         return true;
     }

@@ -12,6 +12,8 @@
 #include <CLI/CLI.hpp>
 #include <fmt/ostream.h>
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -58,6 +60,24 @@ auto register_execution(CLI::App &app, command::execution_options &opts) -> void
       ->default_str(std::string{ enum_name(opts.manager) });
 }
 
+constexpr auto log_sink_name(linyaps_box::log::sink_spec::kind kind) -> std::string_view
+{
+    using sink_kind = linyaps_box::log::sink_spec::kind;
+
+    switch (kind) {
+    case sink_kind::stderr_:
+        return "stderr";
+    case sink_kind::file:
+        return "file";
+    case sink_kind::syslog:
+        return "syslog";
+    case sink_kind::journald:
+        return "journald";
+    }
+
+    return "unknown";
+}
+
 auto log_level_alias(std::string &input) -> std::string // NOLINT
 {
     // This alias is for compatibility with crun.
@@ -87,7 +107,7 @@ auto register_logging(CLI::App &app, command::logging_options &opts) -> void
 #ifdef LINYAPS_BOX_ENABLE_SYSTEMD_INTEGRATION
     help += ", journald:ID";
 #endif
-    help += ')';
+    help += ", one per type)";
 
     app
       .add_option(
@@ -221,6 +241,27 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
 
         if (app.remaining_size() != 0) {
             throw CLI::ExtrasError(app.remaining());
+        }
+
+        // Duplicate destinations of the same backend only duplicate output
+        constexpr std::array kind_list{
+            linyaps_box::log::sink_spec::kind::stderr_,
+            linyaps_box::log::sink_spec::kind::file,
+            linyaps_box::log::sink_spec::kind::syslog,
+            linyaps_box::log::sink_spec::kind::journald,
+        };
+
+        for (const auto kind : kind_list) {
+            const auto count = std::count_if(logging.destinations.cbegin(),
+                                             logging.destinations.cend(),
+                                             [kind](const auto &destination) {
+                                                 return destination.type == kind;
+                                             });
+            if (UNLIKELY(count > 1)) {
+                throw CLI::ValidationError(
+                  "--log",
+                  fmt::format("only one {} destination is supported", log_sink_name(kind)));
+            }
         }
 
         // Unknown options and extra arguments at both levels are rejected
