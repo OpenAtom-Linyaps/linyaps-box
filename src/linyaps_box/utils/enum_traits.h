@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "linyaps_box/utils/integral.h"
+
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -37,20 +39,8 @@ constexpr void shell_sort(std::array<T, N> &entries, Compare comp) noexcept
     }
 }
 
-template <typename E, bool = std::is_enum_v<E>>
-struct safe_underlying
-{
-    using type = E;
-};
-
 template <typename E>
-struct safe_underlying<E, true>
-{
-    using type = std::underlying_type_t<E>;
-};
-
-template <typename E>
-using enum_underlying_t = typename safe_underlying<E>::type;
+using enum_underlying_t = underlying_or_self_t<E>;
 
 template <typename T>
 constexpr auto popcount(T val) noexcept -> int
@@ -126,6 +116,8 @@ class enum_table
     static_assert(std::is_enum_v<E>, "enum_table requires an enum type");
 
 public:
+    using underlying_type = detail::enum_underlying_t<E>;
+
     constexpr enum_table(std::string_view name, std::array<enum_entry<E>, N> arr) noexcept
         : type_name_(name)
         , entries_(std::move(arr))
