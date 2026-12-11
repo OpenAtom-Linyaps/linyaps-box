@@ -14,6 +14,7 @@
 #include <iostream>
 #include <memory>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace linyaps_box {
@@ -69,14 +70,20 @@ auto main(int argc, char **argv) noexcept -> int
         return EXIT_FAILURE;
     }
 
+    const bool is_exec = std::holds_alternative<command::exec_command>(opts.subcommand);
+
+    // Reserve 255 for exec's own failures so that callers can
+    // distinguish them from the exit code of the process run inside the container.
+    const int failure_exit_code = is_exec ? 255 : EXIT_FAILURE;
+
     try {
         return command::execute(std::move(opts.subcommand), opts.execution);
     } catch (const std::exception &e) {
         LINYAPS_BOX_LOG_ERROR("Error: {}", e.what());
-        return EXIT_FAILURE;
+        return failure_exit_code;
     } catch (...) {
         LINYAPS_BOX_LOG_ERROR("Unknown error");
-        return EXIT_FAILURE;
+        return failure_exit_code;
     }
 }
 
