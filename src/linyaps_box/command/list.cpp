@@ -23,8 +23,8 @@ namespace linyaps_box::command {
 
 auto list_command::configure(CLI::App &cmd) & -> void
 {
-    cmd.add_option("-f,--format", output_format, "Specify the output format")
-      ->type_name("FORMAT")
+    cmd.add_option("-f,--format", output_format, "Specify the output format (table or json)")
+      ->option_text("FORMAT")
       ->transform(enum_transformer<output_format_t>(false))
       ->default_str(std::string{ enum_name(output_format) });
 }
@@ -61,7 +61,7 @@ auto list_command::execute(const execution_options &execution) const && -> int
         max_length = std::max(max_length, static_cast<int>(s.id.length()));
     }
 
-    constexpr std::string_view format_style{ "{:<{}}{:<10}{:<9}{:<40}{:<31}{}" };
+    constexpr std::string_view format_style{ "{:<{}}  {:<8}  {:<8}  {:<40}  {:<31}  {}" };
     fmt::println(format_style,
                  "NAME",
                  max_length,
