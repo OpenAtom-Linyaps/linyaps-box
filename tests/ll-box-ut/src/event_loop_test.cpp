@@ -483,14 +483,14 @@ TEST(EventLoop, WatchReportsKernelErrorInsteadOfThrowing)
 TEST(EventLoop, ReportsStalledWhenNoSourceCanMakeProgress)
 {
     Loop loop;
-    EXPECT_EQ(loop.run_until([] {
+    const auto never = [] {
         return false;
-    }),
-              Loop::wait_result::stalled);
-    EXPECT_EQ(loop.run_until([] {
+    };
+    EXPECT_EQ(loop.run_until(never), Loop::wait_result::stalled);
+    const auto always = [] {
         return true;
-    }),
-              Loop::wait_result::completed);
+    };
+    EXPECT_EQ(loop.run_until(always), Loop::wait_result::completed);
 }
 
 TEST(EventLoop, UpdateAfterCloseKeepsLoopUsable)
@@ -734,19 +734,15 @@ TEST(EventLoop, CompletedPredicateTakesPrecedenceOverExpiredDeadline)
 {
     Loop loop;
     const std::optional<Loop::clock::time_point> deadline = Loop::clock::now();
-    EXPECT_EQ(loop.run_until(
-                [] {
-                    return true;
-                },
-                deadline),
-              Loop::wait_result::completed);
+    const auto completed = [] {
+        return true;
+    };
+    EXPECT_EQ(loop.run_until(completed, deadline), Loop::wait_result::completed);
 
-    EXPECT_EQ(loop.run_until(
-                [] {
-                    return false;
-                },
-                deadline),
-              Loop::wait_result::timed_out);
+    const auto timedOut = [] {
+        return false;
+    };
+    EXPECT_EQ(loop.run_until(timedOut, deadline), Loop::wait_result::timed_out);
 }
 
 TEST(EventLoop, AcceptsFunctionConditionsAndRejectsNull)
