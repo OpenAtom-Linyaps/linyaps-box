@@ -9,12 +9,11 @@ linyaps_box::runtime_t::runtime_t(status_directory_manager status_dir_mgr)
 {
 }
 
-auto linyaps_box::runtime_t::containers()
-  -> std::unordered_map<std::string, linyaps_box::container_ref>
+auto linyaps_box::runtime_t::containers() -> std::map<std::string, linyaps_box::container_ref>
 {
     const auto container_ids = status_dir_mgr_.list();
 
-    std::unordered_map<std::string, container_ref> containers;
+    std::map<std::string, container_ref> containers;
     for (const auto &container_id : container_ids) {
         containers.emplace(std::piecewise_construct,
                            std::forward_as_tuple(container_id),

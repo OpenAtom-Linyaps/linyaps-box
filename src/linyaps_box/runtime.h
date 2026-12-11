@@ -8,8 +8,8 @@
 #include "linyaps_box/container_ref.h"
 #include "linyaps_box/status_directory_manager.h"
 
+#include <map>
 #include <string>
-#include <unordered_map>
 
 namespace linyaps_box {
 
@@ -17,7 +17,7 @@ class runtime_t
 {
 public:
     explicit runtime_t(status_directory_manager status_dir_mgr);
-    auto containers() -> std::unordered_map<std::string, container_ref>;
+    auto containers() -> std::map<std::string, container_ref>;
 
     auto create_container(const create_container_options_t &options) -> container;
 
