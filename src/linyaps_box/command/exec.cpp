@@ -79,10 +79,10 @@ auto exec_command::configure(CLI::App &cmd) & -> void
     cmd
       .add_option("-p,--process",
                   process_file,
-                  "Path to the process.json file to use. "
-                  "When given, it is the complete process "
-                  "spec: --env/--cwd/-u/-t/--cap/COMMAND are "
-                  "ignored")
+                  "Path to the process.json file to use as the baseline process spec. "
+                  "Scalar command-line process options (--cwd, -u, -t, --no-new-privs) "
+                  "replace the loaded values, --env and --cap extend them, and COMMAND "
+                  "replaces args.")
       ->option_text("FILE")
       ->check(CLI::ExistingFile);
     cmd.add_option("CONTAINER", ID, "Container ID")->required();
@@ -90,10 +90,6 @@ auto exec_command::configure(CLI::App &cmd) & -> void
     cmd.callback([this] {
         if (UNLIKELY(command.empty() && !process_file)) {
             throw CLI::ValidationError("At least one of COMMAND or --process must be provided");
-        }
-
-        if (UNLIKELY(!command.empty() && process_file)) {
-            throw CLI::ValidationError("COMMAND and --process are mutually exclusive");
         }
     });
 }
@@ -132,7 +128,7 @@ auto exec_command::execute(const execution_options &execution) && -> int
     }
     option.command = std::move(command);
 
-    const auto needs_terminal = option.proc ? option.proc->terminal.value_or(false) : option.tty;
+    const auto needs_terminal = tty || (option.proc && option.proc->terminal.value_or(false));
     if (needs_terminal && console_socket) {
         option.console_socket = infra::unix_socket::connect(*console_socket);
     }

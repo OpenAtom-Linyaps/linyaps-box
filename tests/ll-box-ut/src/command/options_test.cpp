@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +29,13 @@ auto parse(std::vector<std::string> args) -> linyaps_box::command::parse_outcome
     argv.push_back(nullptr);
 
     return linyaps_box::command::parse(static_cast<int>(args.size()), argv.data());
+}
+
+auto make_temp_file(std::string_view name) -> std::filesystem::path
+{
+    auto path = std::filesystem::path{ testing::TempDir() } / std::string{ name };
+    std::ofstream{ path } << "{}";
+    return path;
 }
 
 struct exec_case
@@ -229,6 +237,36 @@ TEST(CommandParse, ExecDoubleDashKeepsCommandFlags)
     const auto &exec = std::get<linyaps_box::command::exec_command>(outcome->subcommand);
     EXPECT_EQ(exec.ID, "ctr");
     EXPECT_THAT(exec.command, testing::ElementsAre("echo", "--help"));
+}
+
+TEST(CommandParse, ExecAcceptsProcessAndCommand)
+{
+    const auto process_file = make_temp_file("ll-box-process-with-command.json");
+    auto outcome =
+      parse({ "ll-box", "exec", "--process", process_file.string(), "ctr", "echo", "hi" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &exec = std::get<linyaps_box::command::exec_command>(outcome->subcommand);
+    EXPECT_EQ(exec.ID, "ctr");
+    ASSERT_TRUE(exec.process_file.has_value());
+    EXPECT_EQ(*exec.process_file, process_file);
+    EXPECT_THAT(exec.command, testing::ElementsAre("echo", "hi"));
+}
+
+TEST(CommandParse, ExecAcceptsProcessWithoutCommand)
+{
+    const auto process_file = make_temp_file("ll-box-process-without-command.json");
+    auto outcome = parse({ "ll-box", "exec", "--process", process_file.string(), "ctr" });
+    ASSERT_TRUE(outcome.has_value());
+
+    const auto &exec = std::get<linyaps_box::command::exec_command>(outcome->subcommand);
+    EXPECT_EQ(exec.ID, "ctr");
+    EXPECT_TRUE(exec.command.empty());
+}
+
+TEST(CommandParse, ExecRequiresCommandOrProcess)
+{
+    EXPECT_FALSE(parse({ "ll-box", "exec", "ctr" }).has_value());
 }
 
 TEST(CommandParse, KillDefaultsToTerm)
