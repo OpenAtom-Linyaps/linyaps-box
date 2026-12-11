@@ -79,13 +79,16 @@ auto register_logging(CLI::App &app, command::logging_options &opts) -> void
         "--log",
         [&opts](const CLI::results_t &values) {
             opts.destinations.reserve(values.size());
+
             for (const auto &value : values) {
                 auto spec = linyaps_box::log::sink_spec::parse(value);
                 if (UNLIKELY(!spec)) {
                     throw CLI::ValidationError("--log", "invalid log destination: " + value);
                 }
-                opts.destinations.push_back(std::move(*spec));
+
+                opts.destinations.push_back(std::move(spec).value());
             }
+
             return true;
         },
         std::move(help))
@@ -132,7 +135,11 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
                              fmt::format("ll-box version {}\nspec {}",
                                          LINYAPS_BOX_VERSION,
                                          linyaps_box::config::oci_config::version));
-        app.require_subcommand(1);
+        // Allow zero commands so an unrecognized command can be reported as
+        // such, but never accept more than one command per invocation.
+        app.require_subcommand(0, 1);
+        app.allow_extras();
+
         register_execution(app, execution);
         register_logging(app, logging);
 
@@ -140,6 +147,10 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
             using command_t = std::decay_t<decltype(binding.value)>;
             binding.app = app.add_subcommand(std::string{ command_t::name },
                                              std::string{ command_t::description });
+            // The parent allows extras only so it can report an unknown
+            // command. Once a command has been selected, unknown options and
+            // extra positional arguments must fail immediately.
+            binding.app->allow_extras(false);
             binding.value.configure(*binding.app);
         };
 
@@ -152,15 +163,21 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
         argv = app.ensure_utf8(argv);
         app.parse(argc, argv);
 
-        std::optional<command::options> selected;
+        std::optional<command::commands> selected;
         const auto take_command = [&](auto &binding) {
-            if (binding.app->parsed()) {
-                selected.emplace(command::options{
-                  std::move(binding.value),
-                  std::move(execution),
-                  std::move(logging),
-                });
+            if (!binding.app->parsed()) {
+                return;
             }
+
+            if (UNLIKELY(binding.app->remaining_size() != 0)) {
+                throw CLI::ExtrasError(binding.app->remaining());
+            }
+
+            if (UNLIKELY(selected.has_value())) {
+                throw CLI::ValidationError("Only one subcommand may be specified");
+            }
+
+            selected.emplace(std::move(binding.value));
         };
 
         std::apply(
@@ -170,10 +187,32 @@ auto parse_commands(int argc, char **argv) -> command::parse_outcome
           storage);
 
         if (!selected) {
-            return zeus::unexpected<int>{ EXIT_FAILURE };
+            if (app.remaining_size() != 0) {
+                for (const auto &arg : app.remaining()) {
+                    if (arg == "--") {
+                        continue;
+                    }
+
+                    if (UNLIKELY(!arg.empty() && arg.front() == '-')) {
+                        throw CLI::ValidationError(fmt::format("unknown option: {}", arg));
+                    }
+
+                    throw CLI::ValidationError(fmt::format("unknown command: {}", arg));
+                }
+            }
+
+            throw CLI::RequiredError("A subcommand");
         }
 
-        return std::move(*selected);
+        if (app.remaining_size() != 0) {
+            throw CLI::ExtrasError(app.remaining());
+        }
+
+        return command::options{
+            std::move(selected).value(),
+            std::move(execution),
+            std::move(logging),
+        };
     } catch (const CLI::ParseError &e) {
         return zeus::unexpected<int>{ app.exit(e) == 0 ? EXIT_SUCCESS : EXIT_FAILURE };
     } catch (const std::exception &e) {
