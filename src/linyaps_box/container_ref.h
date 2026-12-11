@@ -6,7 +6,6 @@
 
 #include "linyaps_box/config/process.h"
 #include "linyaps_box/container_status.h"
-#include "linyaps_box/infra/unix_socket.h"
 #include "linyaps_box/os/signal.h"
 #include "linyaps_box/status_directory.h"
 
@@ -23,7 +22,7 @@ struct exec_container_option
     std::optional<std::vector<std::string>> caps;
     std::vector<std::string> extra_envs;
     std::vector<std::string> command;
-    std::optional<infra::unix_socket> console_socket;
+    std::optional<std::filesystem::path> console_socket;
     std::optional<uid_t> uid;
     std::optional<gid_t> gid;
     unsigned int preserve_fds{ 0 };

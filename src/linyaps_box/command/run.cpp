@@ -59,9 +59,7 @@ auto run_command::execute(const execution_options &execution) && -> int
         throw std::runtime_error("'process' and 'root' are required for running a container");
     }
 
-    if (container.get_config().process_->terminal && console_socket) {
-        runtime_options.console_socket = infra::unix_socket::connect(*console_socket);
-    }
+    runtime_options.console_socket = std::move(console_socket);
 
     return container.run(std::move(runtime_options));
 }

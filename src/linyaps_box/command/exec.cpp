@@ -128,11 +128,7 @@ auto exec_command::execute(const execution_options &execution) && -> int
     }
     option.command = std::move(command);
 
-    const auto needs_terminal = tty || (option.proc && option.proc->terminal.value_or(false));
-    if (needs_terminal && console_socket) {
-        option.console_socket = infra::unix_socket::connect(*console_socket);
-    }
-
+    option.console_socket = std::move(console_socket);
     option.caps = std::move(caps);
 
     return container->second.exec(std::move(option));
