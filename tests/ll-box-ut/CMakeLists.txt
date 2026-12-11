@@ -1,6 +1,8 @@
 set(linyaps-box_UNIT_TESTS ll-box-ut)
 # find -regex '\./src/.*\.cpp' -type f -printf '%P\n' | sort
 set(linyaps-box_UNIT_TESTS_SOURCE
+    src/command/options_test.cpp
+    src/command/parsers_test.cpp
     src/config/cpu_test.cpp
     src/config/hook_test.cpp
     src/config/io_priority_test.cpp
@@ -19,6 +21,7 @@ set(linyaps-box_UNIT_TESTS_SOURCE
     src/date_test.cpp
     src/event_loop_test.cpp
     src/log_test.cpp
+    src/log_sink_spec_test.cpp
     src/main.cpp
     src/message_channel_test.cpp
     src/parse_proc_stat_test.cpp

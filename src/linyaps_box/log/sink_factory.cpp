@@ -58,14 +58,4 @@ auto make_sink(sink_spec spec, output_format fmt, bool cee_syslog) -> std::uniqu
     throw std::runtime_error(fmt::format("unsupported log destination: {}", spec.target));
 }
 
-auto make_sink(std::string_view log_dest, output_format fmt, bool cee_syslog)
-  -> std::unique_ptr<sink>
-{
-    auto spec = sink_spec::parse(log_dest);
-    if (!spec) {
-        throw std::runtime_error(fmt::format("unknown log destination: {}", log_dest));
-    }
-    return make_sink(std::move(*spec), fmt, cee_syslog);
-}
-
 } // namespace linyaps_box::log

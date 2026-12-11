@@ -764,14 +764,6 @@ TEST(JournaldSink, PreservesLargeFieldContents)
 
 #endif
 
-TEST(LogConfig, MakeSinkRejectsUnknownScheme)
-{
-    EXPECT_THROW(
-      std::ignore =
-        linyaps_box::log::make_sink("unknown:xxx", linyaps_box::log::output_format::text, false),
-      std::runtime_error);
-}
-
 TEST(LoggerDeathTest, NoBackendTerminates)
 {
     auto &logger = linyaps_box::log::global_logger::instance();
@@ -912,11 +904,16 @@ TEST_F(LogIOSmoke, StderrJsonCarriesErrno)
 TEST_F(LogIOSmoke, MakeSinkConstructsRealBackends)
 {
     using linyaps_box::log::output_format;
+    using linyaps_box::log::sink_spec;
 
     EXPECT_NO_THROW(std::ignore =
-                      linyaps_box::log::make_sink("stderr", output_format::text, false));
-    EXPECT_NO_THROW(std::ignore =
-                      linyaps_box::log::make_sink("syslog:test_ident", output_format::json, true));
+                      linyaps_box::log::make_sink(sink_spec{ sink_spec::kind::stderr_, { } },
+                                                  output_format::text,
+                                                  false));
+    EXPECT_NO_THROW(
+      std::ignore = linyaps_box::log::make_sink(sink_spec{ sink_spec::kind::syslog, "test_ident" },
+                                                output_format::json,
+                                                true));
 }
 
 } // namespace
