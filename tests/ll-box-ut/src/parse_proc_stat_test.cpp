@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "gtest_compat.h" // IWYU pragma: keep
-#include "linyaps_box/infra/process_handle.h"
+#include "linyaps_box/infra/procfs.h"
 
 #include <fmt/format.h>
 
@@ -114,6 +114,15 @@ TEST(ParseProcStat, MalformedInputRejected)
     for (const auto *line : malformed) {
         SCOPED_TRACE(line);
         const auto result = infra::parse_proc_stat(line);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), std::errc::invalid_argument);
+    }
+}
+
+TEST(ParseProcStat, RejectsPartiallyNumericStartTime)
+{
+    for (const auto suffix : { "x", "x 1 2\n" }) {
+        auto result = infra::parse_proc_stat(make_stat_line('S', 42) + suffix);
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error(), std::errc::invalid_argument);
     }
