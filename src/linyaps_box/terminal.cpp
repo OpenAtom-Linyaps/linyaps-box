@@ -93,7 +93,7 @@ auto terminal_slave::set_raw() -> void
         return;
     }
 
-    LINYAPS_BOX_LOG_DEBUG("Set terminal {} to raw mode", slave_.get());
+    LINYAPS_BOX_LOG_DEBUG("Set terminal {} to raw mode", slave_);
 
     auto orig_term = os::throw_if_error(os::tcgetattr(slave_), "failed to get original termios");
 

@@ -4,6 +4,7 @@
 
 #include "linyaps_box/container.h"
 
+#include "linyaps_box/config/id_mapping.h"
 #include "linyaps_box/config/linux.h"
 #include "linyaps_box/config/mount.h"
 #include "linyaps_box/container_monitor.h"
@@ -33,6 +34,7 @@
 #include "linyaps_box/utils/session.h"
 #include "utils/defer.h"
 
+#include <fmt/format.h>
 #include <linux/magic.h>
 #include <linux/sched.h>
 #include <nlohmann/json.hpp>
@@ -48,6 +50,7 @@
 #include <csignal>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <string>
 
@@ -195,9 +198,8 @@ void execute_hook(const hook &hook, const container_status &state)
                 continue;
             }
 
-            throw std::system_error(errno,
-                                    std::system_category(),
-                                    "waitpid " + std::to_string(pid));
+            const auto error = errno;
+            throw std::system_error(error, std::system_category(), fmt::format("waitpid {}", pid));
         }
     } else {
         os::signal_set mask;
@@ -216,9 +218,10 @@ void execute_hook(const hook &hook, const container_status &state)
 
                 const auto ret = waitpid(pid, &status, 0);
                 if (ret < 0) {
-                    throw std::system_error(errno,
+                    const auto error = errno;
+                    throw std::system_error(error,
                                             std::system_category(),
-                                            "waitpid " + std::to_string(pid));
+                                            fmt::format("waitpid {}", pid));
                 }
 
                 break;
@@ -240,16 +243,17 @@ void execute_hook(const hook &hook, const container_status &state)
 
     if (WIFEXITED(status)) {
         if (WEXITSTATUS(status) != 0) {
-            throw std::runtime_error("hook " + hook.path.string() + " failed with exit code "
-                                     + std::to_string(WEXITSTATUS(status)));
+            throw std::runtime_error(fmt::format("hook {} failed with exit code {}",
+                                                 hook.path.string(),
+                                                 WEXITSTATUS(status)));
         }
 
         return;
     }
 
     if (WIFSIGNALED(status)) {
-        throw std::runtime_error("hook " + hook.path.string() + " terminated by signal "
-                                 + std::to_string(WTERMSIG(status)));
+        throw std::runtime_error(
+          fmt::format("hook {} terminated by signal {}", hook.path.string(), WTERMSIG(status)));
     }
 }
 
@@ -297,7 +301,7 @@ void initialize_container(const oci_config &oci_config, child_message_channel &s
     }
 
     if (oci_config.process_->oom_score_adj) {
-        auto score = std::to_string(oci_config.process_->oom_score_adj.value());
+        const auto score = fmt::format("{}", oci_config.process_->oom_score_adj.value());
         LINYAPS_BOX_LOG_DEBUG("Set oom score to {}", score);
 
         std::ofstream ofs("/proc/self/oom_score_adj");
@@ -395,7 +399,7 @@ auto do_remount(const remount_t &mount) -> void
         return;
     } catch (const std::system_error &e) {
         LINYAPS_BOX_LOG_DEBUG("Failed to remount {} with flags {}: {}, retrying",
-                              mount.destination_fd.get(),
+                              mount.destination_fd,
                               mount.flags,
                               e.what());
     }
@@ -414,7 +418,7 @@ auto do_remount(const remount_t &mount) -> void
             return;
         } catch (const std::system_error &e) {
             LINYAPS_BOX_LOG_DEBUG("Failed to remount {} with flags {}: {}, retrying",
-                                  mount.destination_fd.get(),
+                                  mount.destination_fd,
                                   remount_flags | mount.flags,
                                   e.what());
         }
@@ -1462,14 +1466,17 @@ void processing_extensions(const oci_config &oci_config)
             // Use std::stoll to handle larger ranges, then check if it fits in pid_t
             const auto value = std::stoll(it->second);
             if (value < 0 || value > std::numeric_limits<pid_t>::max()) {
-                throw std::runtime_error("ns_last_pid value out of range: " + it->second
-                                         + " (must be between 0 and "
-                                         + std::to_string(std::numeric_limits<pid_t>::max()) + ")");
+                throw std::runtime_error(
+                  fmt::format("ns_last_pid value out of range: {} (must be between 0 and {})",
+                              it->second,
+                              std::numeric_limits<pid_t>::max()));
             }
         } catch (const std::out_of_range &e) {
-            throw std::runtime_error("parse ns_last_pid " + it->second + " failed: " + e.what());
+            throw std::runtime_error(
+              fmt::format("parse ns_last_pid {} failed: {}", it->second, e.what()));
         } catch (const std::invalid_argument &e) {
-            throw std::runtime_error("parse ns_last_pid " + it->second + " failed: " + e.what());
+            throw std::runtime_error(
+              fmt::format("parse ns_last_pid {} failed: {}", it->second, e.what()));
         }
 
         // ignore ns_last_pid if the file does not exist
@@ -1856,11 +1863,39 @@ std::pair<int, parent_message_channel> start_container_process(container &contai
     }
 
     if (WIFSIGNALED(status)) {
-        throw std::runtime_error("user_namespace helper exited which caused by signal "
-                                 + std::to_string(WTERMSIG(status)));
+        throw std::runtime_error(
+          fmt::format("user_namespace helper exited which caused by signal {}", WTERMSIG(status)));
     }
 
     throw std::runtime_error("user_namespace helper exited abnormally");
+}
+
+auto format_id_map(const std::vector<id_mapping> &mappings) -> fmt::memory_buffer
+{
+    fmt::memory_buffer buf;
+    auto out = std::back_inserter(buf);
+    for (const auto &mapping : mappings) {
+        if (buf.size() != 0) {
+            buf.push_back('\n');
+        }
+        out = fmt::format_to(out, "{} {} {}", mapping.host_id, mapping.container_id, mapping.size);
+    }
+    return buf;
+}
+
+auto id_map_args(const char *helper, pid_t pid, const std::vector<id_mapping> &mappings)
+  -> std::vector<std::string>
+{
+    std::vector<std::string> args;
+    args.reserve(2 + 3 * mappings.size());
+    args.emplace_back(helper);
+    args.push_back(fmt::format("{}", pid));
+    for (const auto &mapping : mappings) {
+        args.push_back(fmt::format("{}", mapping.container_id));
+        args.push_back(fmt::format("{}", mapping.host_id));
+        args.push_back(fmt::format("{}", mapping.size));
+    }
+    return args;
 }
 
 void set_deny_groups(container &container, const std::filesystem::path &filepath)
@@ -1895,24 +1930,15 @@ void configure_gid_mapping(pid_t pid, container &container)
     }
     const auto &gid_mappings_v = gid_mappings.value();
 
-    std::string content;
-    const auto len = gid_mappings_v.size();
-    const auto self_process = std::filesystem::path{ "/proc" } / std::to_string(pid);
+    const std::filesystem::path self_process{ fmt::format("/proc/{}", pid) };
     const auto is_single_mapping = (gid_mappings_v.size() == 1 && gid_mappings_v[0].size == 1
                                     && gid_mappings_v[0].host_id == gid_mappings_v[0].container_id);
     if (is_single_mapping) {
         if (!container.deny_setgroups()) {
-            set_deny_groups(container,
-                            std::filesystem::path{ "/proc" } / std::to_string(pid) / "setgroups");
+            set_deny_groups(container, self_process / "setgroups");
         }
 
-        const auto &mapping = gid_mappings_v[0];
-        content.append(std::to_string(mapping.host_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.container_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.size));
-
+        const auto content = format_id_map(gid_mappings_v);
         const auto file = os::throw_if_error(os::open(
           self_process / "gid_map",
           { os::sys::open_flag::cloexec | os::sys::open_flag::create | os::sys::open_flag::truncate,
@@ -1926,16 +1952,7 @@ void configure_gid_mapping(pid_t pid, container &container)
         throw std::system_error{ errno, std::system_category(), "single gid mapping failed" };
     }
 
-    std::vector<std::string> args;
-    args.emplace_back("newgidmap");
-    args.push_back(std::to_string(pid));
-    for (const auto &mapping : gid_mappings_v) {
-        args.push_back(std::to_string(mapping.container_id));
-        args.push_back(std::to_string(mapping.host_id));
-        args.push_back(std::to_string(mapping.size));
-    }
-
-    auto ret = execute_user_namespace_helper(args);
+    auto ret = execute_user_namespace_helper(id_map_args("newgidmap", pid, gid_mappings_v));
     if (ret == 0) {
         return;
     }
@@ -1945,20 +1962,7 @@ void configure_gid_mapping(pid_t pid, container &container)
     }
 
     // maybe we have CAP_SETGID?
-    content.clear();
-    for (std::size_t i = 0; i < len; ++i) {
-        const auto &mapping = gid_mappings_v[i];
-        content.append(std::to_string(mapping.host_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.container_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.size));
-
-        if (i != len - 1) {
-            content.push_back('\n');
-        }
-    };
-
+    const auto content = format_id_map(gid_mappings_v);
     const auto file = os::throw_if_error(os::open(
       self_process / "gid_map",
       { os::sys::open_flag::cloexec | os::sys::open_flag::create | os::sys::open_flag::truncate,
@@ -1990,20 +1994,11 @@ void configure_uid_mapping(pid_t pid, const container &container)
     // If we only need to mapping a single and equivalent uids, we could write it directly.
     // This condition is the most of our usage, so try it at first instead of newuidmap
 
-    std::string content;
-    const auto len = uid_mappings_v.size();
-    const auto self_process = std::filesystem::path{ "/proc" } / std::to_string(pid);
+    const std::filesystem::path self_process{ fmt::format("/proc/{}", pid) };
     const auto is_single_mapping = (uid_mappings_v.size() == 1 && uid_mappings_v[0].size == 1
                                     && uid_mappings_v[0].host_id == uid_mappings_v[0].container_id);
     if (is_single_mapping) {
-        const auto &mapping = uid_mappings_v[0];
-
-        content.append(std::to_string(mapping.host_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.container_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.size));
-
+        const auto content = format_id_map(uid_mappings_v);
         const auto file = os::throw_if_error(os::open(
           self_process / "uid_map",
           { os::sys::open_flag::cloexec | os::sys::open_flag::create | os::sys::open_flag::truncate,
@@ -2020,16 +2015,7 @@ void configure_uid_mapping(pid_t pid, const container &container)
     }
 
     // mapping multiple uid, try newuidmap at fist
-    std::vector<std::string> args;
-    args.emplace_back("newuidmap");
-    args.push_back(std::to_string(pid));
-    for (const auto &mapping : uid_mappings_v) {
-        args.push_back(std::to_string(mapping.container_id));
-        args.push_back(std::to_string(mapping.host_id));
-        args.push_back(std::to_string(mapping.size));
-    }
-
-    auto ret = execute_user_namespace_helper(args);
+    auto ret = execute_user_namespace_helper(id_map_args("newuidmap", pid, uid_mappings_v));
     if (ret == 0) {
         return;
     }
@@ -2039,20 +2025,7 @@ void configure_uid_mapping(pid_t pid, const container &container)
     }
 
     // try to write mapping directly, maybe we have CAP_SETUID?
-    content.clear();
-    for (std::size_t i = 0; i < len; ++i) {
-        const auto &mapping = uid_mappings_v[i];
-        content.append(std::to_string(mapping.host_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.container_id));
-        content.push_back(' ');
-        content.append(std::to_string(mapping.size));
-
-        if (i != len - 1) {
-            content.push_back('\n');
-        }
-    };
-
+    const auto content = format_id_map(uid_mappings_v);
     const auto file = os::throw_if_error(os::open(
       self_process / "uid_map",
       { os::sys::open_flag::cloexec | os::sys::open_flag::create | os::sys::open_flag::truncate,

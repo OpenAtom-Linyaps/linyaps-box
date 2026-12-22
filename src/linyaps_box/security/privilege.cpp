@@ -38,7 +38,7 @@ unsigned long last_cap()
             throw std::system_error(fd.error(), "failed to open cap_last_cap");
         }
 
-        utils::chars_buffer_t<int> buf{ };
+        utils::chars_buffer<int> buf;
         auto bytes_read = os::read(fd.value(), utils::as_writable_bytes(utils::span{ buf }));
         if (UNLIKELY(!bytes_read)) {
             throw std::system_error(bytes_read.error(), "failed to read cap_last_cap");

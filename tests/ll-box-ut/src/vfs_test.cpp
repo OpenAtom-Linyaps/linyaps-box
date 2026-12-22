@@ -1730,9 +1730,7 @@ TEST(VfsScoped, ResolvedPathsNeverEscapeRoot)
             continue; // rejected — containment preserved
         }
 
-        const auto resolved = std::filesystem::read_symlink(std::filesystem::path{ "/proc/self/fd" }
-                                                            / std::to_string(fd->get()))
-                                .native();
+        const auto resolved = std::filesystem::read_symlink(os::proc_path(fd->ref())).native();
         EXPECT_EQ(resolved.compare(0, base.size(), base), 0)
           << path << " escaped the root to " << resolved;
     }

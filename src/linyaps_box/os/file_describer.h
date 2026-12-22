@@ -73,4 +73,14 @@ private:
     int fd_;
 };
 
+constexpr auto format_as(file_descriptor_ref fd) noexcept -> int
+{
+    return fd.get();
+}
+
+inline auto format_as(const file_descriptor &fd) noexcept -> int
+{
+    return fd.get();
+}
+
 } // namespace linyaps_box::os

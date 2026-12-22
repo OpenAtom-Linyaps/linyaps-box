@@ -7,13 +7,10 @@
 #include "linyaps_box/io/stream.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/process.h"
-#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
 
-#include <array>
-#include <charconv>
 #include <system_error>
 
 namespace linyaps_box::infra {
@@ -59,20 +56,13 @@ auto process_handle::open(pid_t pid) -> os::Result<process_handle>
         return os::unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
-    utils::chars_buffer_t<pid_t> buf;
-    auto [ptr, err] = std::to_chars(buf.begin(), buf.end(), pid);
-    if (UNLIKELY(err != std::errc{ })) {
-        return os::unexpected{ std::make_error_code(err) };
-    }
-    *ptr = 0;
-
-    auto proc_fd = os::open(std::filesystem::path{ "/proc" } / std::string_view{ buf.data() },
-                            open_option{ open_flag::cloexec, access_mode::path })
-                     .transform_error([](const std::error_code &ec) {
-                         return (ec == std::errc::no_such_file_or_directory)
-                           ? std::make_error_code(std::errc::no_such_process)
-                           : ec;
-                     });
+    auto proc_fd =
+      os::open(fmt::format("/proc/{}", pid), open_option{ open_flag::cloexec, access_mode::path })
+        .transform_error([](const std::error_code &ec) {
+            return (ec == std::errc::no_such_file_or_directory)
+              ? std::make_error_code(std::errc::no_such_process)
+              : ec;
+        });
 
     if (UNLIKELY(!proc_fd)) {
         return os::unexpected{ proc_fd.error() };
