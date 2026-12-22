@@ -44,7 +44,7 @@ auto enum_transformer(bool ignore_case) -> CLI::Validator
                   continue;
               }
 
-              utils::chars_buffer_t<E> buffer{ };
+              utils::chars_buffer<E> buffer;
               const auto [end, ec] =
                 std::to_chars(buffer.data(),
                               buffer.data() + buffer.size(),

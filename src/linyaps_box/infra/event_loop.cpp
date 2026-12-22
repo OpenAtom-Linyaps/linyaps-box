@@ -266,7 +266,7 @@ auto event_loop::add(os::file_descriptor_ref fd,
     std::array<std::size_t, 2> counts{ };
     for (const auto &record : entries_) {
         if (UNLIKELY(record.fd == fd)) {
-            throw std::logic_error(fmt::format("event_loop: fd is already watched: {}", fd.get()));
+            throw std::logic_error(fmt::format("event_loop: fd is already watched: {}", fd));
         }
 
         ++counts[service_class(record.priority)];

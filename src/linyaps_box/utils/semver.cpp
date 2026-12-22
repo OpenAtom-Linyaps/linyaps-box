@@ -295,14 +295,15 @@ const std::string &semver::build() const noexcept
 
 std::string semver::to_string() const
 {
-    auto result =
-      std::to_string(major_) + "." + std::to_string(minor_) + "." + std::to_string(patch_);
+    auto result = fmt::format("{}.{}.{}", major_, minor_, patch_);
     if (!prerelease_.empty()) {
-        result += "-" + prerelease_;
+        result.push_back('-');
+        result += prerelease_;
     }
 
     if (!build_.empty()) {
-        result += "+" + build_;
+        result.push_back('+');
+        result += build_;
     }
 
     return result;

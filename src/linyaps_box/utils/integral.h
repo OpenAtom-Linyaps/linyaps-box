@@ -34,8 +34,7 @@ template <typename T>
 inline constexpr std::size_t max_chars_v = std::numeric_limits<underlying_or_self_t<T>>::digits10
   + (std::is_signed_v<underlying_or_self_t<T>> ? 2 : 1);
 
-// No NUL is reserved, add it if a C string is needed.
-template <typename T>
-using chars_buffer_t = std::array<char, max_chars_v<T>>;
+template <typename T, std::size_t Extra = 0>
+using chars_buffer = std::array<char, max_chars_v<T> + Extra>;
 
 } // namespace linyaps_box::utils

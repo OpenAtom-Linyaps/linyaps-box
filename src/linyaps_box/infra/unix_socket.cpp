@@ -77,7 +77,7 @@ auto unix_socket::send_fd(os::file_descriptor_ref fd) const -> os::Result<void>
         return os::unexpected{ os::make_error_code(EBADF) };
     }
 
-    LINYAPS_BOX_LOG_DEBUG("Send fd {} to socket {}", fd.get(), this->fd().get());
+    LINYAPS_BOX_LOG_DEBUG("Send fd {} to socket {}", fd, this->fd());
     std::byte placeholder{ };
     auto ret = send_data_with_fds(utils::span(&placeholder, 1), utils::span(&fd, 1));
     if (!ret) {
@@ -127,7 +127,7 @@ auto unix_socket::send_data_with_fds(utils::span<const std::byte> data,
     LINYAPS_BOX_LOG_DEBUG("Send {} fd(s) with {} data bytes to socket {}",
                           fds.size(),
                           data.size(),
-                          this->fd().get());
+                          this->fd());
 
     std::array<std::byte, os::sys::cmsg::buffer_size(os::sys::cmsg::rights{ kMaxScmFds })>
       ctrl_buf{ };

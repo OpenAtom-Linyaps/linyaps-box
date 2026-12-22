@@ -66,8 +66,7 @@ void join_namespaces_in_order(std::vector<std::pair<ns::type, os::file_descripto
 
 auto open_namespace_fd(pid_t target_pid, ns::type ns_type) -> os::file_descriptor
 {
-    const auto path = std::filesystem::path{ "/proc" } / std::to_string(target_pid) / "ns"
-      / specconv::to_proc_ns_name(ns_type);
+    const auto path = fmt::format("/proc/{}/ns/{}", target_pid, specconv::to_proc_ns_name(ns_type));
     return os::throw_if_error(
       os::open(path, { os::sys::open_flag::cloexec, os::sys::access_mode::read_only }));
 }
@@ -106,15 +105,14 @@ auto verify_namespace_fd(os::file_descriptor_ref fd, ns::type type) -> void
 {
     // A namespace fd resolves to a magic symlink "type:[id]" (e.g.
     // "pid:[4026531836]"); match the type prefix.
-    const auto link = std::filesystem::read_symlink(std::filesystem::path{ "/proc/self/fd" }
-                                                    / std::to_string(fd.get()));
+    const auto link = std::filesystem::read_symlink(os::proc_path(fd));
     const auto target = link.string();
 
     const auto colon_pos = target.find(':');
     if (UNLIKELY(colon_pos == std::string::npos)) {
         throw std::runtime_error(
           fmt::format("namespace fd /proc/self/fd/{} (resolves to '{}') is not a namespace file",
-                      fd.get(),
+                      fd,
                       target));
     }
 
@@ -123,7 +121,7 @@ auto verify_namespace_fd(os::file_descriptor_ref fd, ns::type type) -> void
     if (UNLIKELY(type_from_fd != expected)) {
         throw std::runtime_error(
           fmt::format("namespace fd /proc/self/fd/{} resolves to '{}' namespace, not '{}'",
-                      fd.get(),
+                      fd,
                       type_from_fd,
                       expected));
     }

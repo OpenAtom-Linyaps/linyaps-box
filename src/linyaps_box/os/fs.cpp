@@ -7,6 +7,7 @@
 #include "linyaps_box/os/syscall_nr.h"
 #include "linyaps_box/utils/utils.h"
 
+#include <fmt/format.h>
 #include <sys/syscall.h>
 
 #include <sys/stat.h>
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 #include <dirent.h>
 #include <unistd.h>
@@ -548,7 +550,7 @@ auto set_nonblock(file_descriptor_ref fd, bool enabled) noexcept -> Result<void>
 
 auto proc_path(file_descriptor_ref fd) -> std::filesystem::path
 {
-    return std::filesystem::path{ "/proc/self/fd" } / std::to_string(fd.get());
+    return fmt::format("/proc/self/fd/{}", fd);
 }
 
 auto current_path(file_descriptor_ref fd) -> std::filesystem::path

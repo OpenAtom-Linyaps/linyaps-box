@@ -28,7 +28,7 @@ auto Forwarder::set_src(os::file_descriptor_ref src) -> void
 
     src_.pollable = poller.get().add(*src_.fd, ev);
 
-    LINYAPS_BOX_LOG_DEBUG("Forwarder: Source fd: {}, pollable: {}", src_.fd->get(), src_.pollable);
+    LINYAPS_BOX_LOG_DEBUG("Forwarder: Source fd: {}, pollable: {}", src, src_.pollable);
 }
 
 auto Forwarder::set_dst(os::file_descriptor_ref dst) -> void
@@ -38,9 +38,7 @@ auto Forwarder::set_dst(os::file_descriptor_ref dst) -> void
 
     dst_.pollable = poller.get().add(*dst_.fd, ev);
 
-    LINYAPS_BOX_LOG_DEBUG("Forwarder: Destination fd: {}, pollable: {}",
-                          dst_.fd->get(),
-                          dst_.pollable);
+    LINYAPS_BOX_LOG_DEBUG("Forwarder: Destination fd: {}, pollable: {}", dst, dst_.pollable);
 }
 
 auto Forwarder::drive() -> bool
@@ -161,9 +159,7 @@ Forwarder::~Forwarder() noexcept
             this->poller.get().remove(*src_.fd);
         }
     } catch (const std::exception &e) {
-        LINYAPS_BOX_LOG_ERROR("Failed to remove source fd {} from epoll: {}",
-                              src_.fd->get(),
-                              e.what());
+        LINYAPS_BOX_LOG_ERROR("Failed to remove source fd {} from epoll: {}", *src_.fd, e.what());
     }
 
     try {
@@ -172,7 +168,7 @@ Forwarder::~Forwarder() noexcept
         }
     } catch (const std::exception &e) {
         LINYAPS_BOX_LOG_ERROR("Failed to remove destination fd {} from epoll: {}",
-                              dst_.fd->get(),
+                              *dst_.fd,
                               e.what());
     }
 }
