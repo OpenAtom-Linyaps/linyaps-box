@@ -420,14 +420,16 @@ auto fstatat(at_base dirfd,
 auto statx(at_base fd,
            const std::filesystem::path &path,
            utils::bitflags<sys::at_flag> flags,
-           utils::bitflags<sys::statx_flag> mask) noexcept -> Result<struct statx>
+           utils::bitflags<sys::statx_flag> mask) noexcept -> Result<statx_info>
 {
-    struct statx stx{ };
-    if (UNLIKELY(::statx(fd.get(), path.c_str(), flags.to_raw(), mask.to_raw(), &stx) == -1)) {
+    struct statx result{ };
+    if (UNLIKELY(::statx(fd.get(), path.c_str(), flags.to_raw(), mask.to_raw(), &result) == -1)) {
         return unexpected{ make_error_code(errno) };
     }
 
-    return stx;
+    sys::detail::statx_layout layout{ };
+    std::memcpy(&layout, &result, sizeof(layout));
+    return statx_info{ layout };
 }
 
 auto readlinkat(at_base dirfd, const std::filesystem::path &path, std::size_t hint) noexcept

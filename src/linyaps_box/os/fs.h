@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include <fcntl.h>
@@ -292,7 +293,7 @@ LINYAPS_REGISTER_ENUM_TABLE(memfd_flag,
                             { memfd_flag::allow_sealing, "MFD_ALLOW_SEALING" },
                             { memfd_flag::hugetlb, "MFD_HUGETLB" })
 
-enum class statx_flag : std::uint16_t {
+enum class statx_flag : std::uint32_t {
     mnt_id =
 #ifdef STATX_MNT_ID
       STATX_MNT_ID
@@ -314,6 +315,87 @@ LINYAPS_REGISTER_ENUM_TABLE(statx_flag,
                             2,
                             { statx_flag::mnt_id, "STATX_MNT_ID" },
                             { statx_flag::mnt_id_unique, "STATX_MNT_ID_UNIQUE" })
+
+struct statx_timestamp
+{
+    std::int64_t tv_sec;
+    std::uint32_t tv_nsec;
+    std::int32_t reserved;
+};
+
+namespace detail {
+
+using native_statx = struct ::statx;
+using native_statx_timestamp = struct ::statx_timestamp;
+
+struct statx_layout
+{
+    std::uint32_t mask;
+    std::uint32_t blksize;
+    std::uint64_t attributes;
+    std::uint32_t nlink;
+    std::uint32_t uid;
+    std::uint32_t gid;
+    std::uint16_t mode;
+    std::uint16_t spare0;
+    std::uint64_t ino;
+    std::uint64_t size;
+    std::uint64_t blocks;
+    std::uint64_t attributes_mask;
+    statx_timestamp atime;
+    statx_timestamp btime;
+    statx_timestamp ctime;
+    statx_timestamp mtime;
+    std::uint32_t rdev_major;
+    std::uint32_t rdev_minor;
+    std::uint32_t dev_major;
+    std::uint32_t dev_minor;
+    std::uint64_t mnt_id;
+    std::uint64_t spare[13];
+};
+
+} // namespace detail
+
+// Layout is the stable Linux UAPI prefix
+static_assert(std::is_trivially_copyable_v<detail::statx_layout>);
+static_assert(std::is_standard_layout_v<detail::statx_layout>);
+static_assert(sizeof(detail::statx_layout) == 256);
+static_assert(sizeof(detail::native_statx) == sizeof(detail::statx_layout));
+static_assert(sizeof(statx_timestamp) == sizeof(detail::native_statx_timestamp));
+static_assert(offsetof(statx_timestamp, tv_sec)
+              == offsetof(detail::native_statx_timestamp, tv_sec));
+static_assert(offsetof(statx_timestamp, tv_nsec)
+              == offsetof(detail::native_statx_timestamp, tv_nsec));
+static_assert(offsetof(detail::statx_layout, mask) == offsetof(detail::native_statx, stx_mask));
+static_assert(offsetof(detail::statx_layout, blksize)
+              == offsetof(detail::native_statx, stx_blksize));
+static_assert(offsetof(detail::statx_layout, attributes)
+              == offsetof(detail::native_statx, stx_attributes));
+static_assert(offsetof(detail::statx_layout, nlink) == offsetof(detail::native_statx, stx_nlink));
+static_assert(offsetof(detail::statx_layout, uid) == offsetof(detail::native_statx, stx_uid));
+static_assert(offsetof(detail::statx_layout, gid) == offsetof(detail::native_statx, stx_gid));
+static_assert(offsetof(detail::statx_layout, mode) == offsetof(detail::native_statx, stx_mode));
+static_assert(offsetof(detail::statx_layout, ino) == offsetof(detail::native_statx, stx_ino));
+static_assert(offsetof(detail::statx_layout, size) == offsetof(detail::native_statx, stx_size));
+static_assert(offsetof(detail::statx_layout, blocks) == offsetof(detail::native_statx, stx_blocks));
+static_assert(offsetof(detail::statx_layout, attributes_mask)
+              == offsetof(detail::native_statx, stx_attributes_mask));
+static_assert(offsetof(detail::statx_layout, atime) == offsetof(detail::native_statx, stx_atime));
+static_assert(offsetof(detail::statx_layout, btime) == offsetof(detail::native_statx, stx_btime));
+static_assert(offsetof(detail::statx_layout, ctime) == offsetof(detail::native_statx, stx_ctime));
+static_assert(offsetof(detail::statx_layout, mtime) == offsetof(detail::native_statx, stx_mtime));
+static_assert(offsetof(detail::statx_layout, rdev_major)
+              == offsetof(detail::native_statx, stx_rdev_major));
+static_assert(offsetof(detail::statx_layout, rdev_minor)
+              == offsetof(detail::native_statx, stx_rdev_minor));
+static_assert(offsetof(detail::statx_layout, dev_major)
+              == offsetof(detail::native_statx, stx_dev_major));
+static_assert(offsetof(detail::statx_layout, dev_minor)
+              == offsetof(detail::native_statx, stx_dev_minor));
+static_assert(offsetof(detail::statx_layout, mnt_id) == 0x90);
+#ifdef STATX_MNT_ID
+static_assert(offsetof(detail::statx_layout, mnt_id) == offsetof(detail::native_statx, stx_mnt_id));
+#endif
 
 } // namespace sys
 
@@ -403,6 +485,38 @@ private:
 
     int fd_;
 };
+
+class statx_info
+{
+public:
+    [[nodiscard]] constexpr auto mask() const noexcept -> std::uint32_t { return raw_.mask; }
+
+    [[nodiscard]] constexpr auto mount_id() const noexcept -> std::optional<std::uint64_t>
+    {
+        if ((raw_.mask & static_cast<std::uint32_t>(sys::statx_flag::mnt_id)) == 0) {
+            return std::nullopt;
+        }
+
+        return raw_.mnt_id;
+    }
+
+private:
+    friend auto statx(at_base,
+                      const std::filesystem::path &,
+                      utils::bitflags<sys::at_flag>,
+                      utils::bitflags<sys::statx_flag>) noexcept -> Result<statx_info>;
+
+    explicit constexpr statx_info(sys::detail::statx_layout raw) noexcept
+        : raw_(raw)
+    {
+    }
+
+    sys::detail::statx_layout raw_;
+};
+
+static_assert(std::is_trivially_copyable_v<statx_info>);
+static_assert(std::is_standard_layout_v<statx_info>);
+static_assert(sizeof(statx_info) == sizeof(sys::detail::statx_layout));
 
 class dir_entry_view
 {
@@ -560,7 +674,7 @@ private:
 [[nodiscard]] auto statx(at_base fd,
                          const std::filesystem::path &path,
                          utils::bitflags<sys::at_flag> flags,
-                         utils::bitflags<sys::statx_flag> mask) noexcept -> Result<struct statx>;
+                         utils::bitflags<sys::statx_flag> mask) noexcept -> Result<statx_info>;
 
 [[nodiscard]] auto fchmod(os::file_descriptor_ref fd, std::filesystem::perms perm) noexcept
   -> Result<void>;
