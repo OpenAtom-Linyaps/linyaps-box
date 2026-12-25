@@ -73,7 +73,7 @@ public:
 
     [[nodiscard]] auto open_dir(const std::filesystem::path &path,
                                 os::directory_mode mode = os::directory_mode::lookup) const noexcept
-      -> os::Result<os::dirfd>;
+      -> os::Result<os::dir_fd>;
 
     [[nodiscard]] auto open(const std::filesystem::path &path,
                             os::sys::open_option opt,
@@ -82,11 +82,11 @@ public:
 
     [[nodiscard]] auto create_directory(
       const std::filesystem::path &path,
-      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dirfd>;
+      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dir_fd>;
 
     [[nodiscard]] auto create_directories(
       const std::filesystem::path &path,
-      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dirfd>;
+      std::filesystem::perms perm = os::default_dir_perm) const noexcept -> os::Result<os::dir_fd>;
 
     [[nodiscard]] auto
     create_file(const std::filesystem::path &path,
@@ -117,10 +117,10 @@ public:
       -> os::Result<std::filesystem::path>;
 
 private:
-    explicit Root(os::dirfd fd) noexcept;
+    explicit Root(os::dir_fd fd) noexcept;
     [[nodiscard]] auto remove_inode(const std::filesystem::path &path, bool is_dir) const noexcept
       -> os::Result<void>;
-    os::dirfd fd_;
+    os::dir_fd fd_;
 };
 
 } // namespace linyaps_box::infra

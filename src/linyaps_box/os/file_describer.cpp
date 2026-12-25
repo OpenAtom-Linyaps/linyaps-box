@@ -42,9 +42,10 @@ file_descriptor::file_descriptor(file_descriptor &&other) noexcept
 auto file_descriptor::operator=(file_descriptor &&other) noexcept -> file_descriptor &
 {
     if (this != &other) {
-        file_descriptor previous{ std::move(*this) };
+        const file_descriptor previous{ std::move(*this) };
         fd_ = std::exchange(other.fd_, -1);
     }
+
     return *this;
 }
 
@@ -66,6 +67,7 @@ auto file_descriptor_ref::borrow(int fd) -> file_descriptor_ref
     if (UNLIKELY(fd < 0)) {
         throw std::invalid_argument("cannot borrow a negative file descriptor");
     }
+
     return file_descriptor_ref{ fd };
 }
 
