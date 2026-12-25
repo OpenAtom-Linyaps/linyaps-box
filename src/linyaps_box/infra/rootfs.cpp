@@ -40,6 +40,22 @@ constexpr auto max_symlinks = 128;
 // Single threaded global cache of whether openat2 is supported.
 bool openat2_supported = true; // NOLINT
 
+[[nodiscard]] auto open_dir_at(os::at_base base,
+                               const std::filesystem::path &path,
+                               utils::bitflags<open_flag> flag = open_flag::none) noexcept
+  -> Result<os::dir_fd>
+{
+    auto flags = open_flag::directory | open_flag::cloexec;
+    flags |= flag;
+
+    auto handle = os::openat(base, path, { flags, access_mode::path });
+    if (UNLIKELY(!handle)) {
+        return unexpected{ handle.error() };
+    }
+
+    return os::dir_fd{ std::move(*handle) };
+}
+
 [[nodiscard]] auto same_inode(const struct stat &a, const struct stat &b) noexcept -> bool
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
@@ -617,7 +633,7 @@ auto remove_all_in_dir(os::file_descriptor_ref dirfd, const std::filesystem::pat
 
 } // namespace
 
-Root::Root(os::dirfd fd) noexcept
+Root::Root(os::dir_fd fd) noexcept
     : fd_(std::move(fd))
 {
 }
@@ -639,7 +655,7 @@ auto Root::ref() const & -> os::file_descriptor_ref
 
 auto Root::open(const std::filesystem::path &rootfs) noexcept -> os::Result<Root>
 {
-    auto fd_res = os::open_dir(os::at_base::cwd(), rootfs);
+    auto fd_res = open_dir_at(os::at_base::cwd(), rootfs);
     if (UNLIKELY(!fd_res)) {
         return unexpected{ fd_res.error() };
     }
@@ -663,7 +679,7 @@ auto Root::reopen() noexcept -> os::Result<void>
         return unexpected{ make_error_code(ESTALE) };
     }
 
-    auto fd_res = os::open_dir(os::at_base::cwd(), old_path);
+    auto fd_res = open_dir_at(os::at_base::cwd(), old_path);
     if (UNLIKELY(!fd_res)) {
         return unexpected{ std::move(fd_res).error() };
     }
@@ -782,7 +798,7 @@ auto Root::open(const std::filesystem::path &path,
 }
 
 auto Root::open_dir(const std::filesystem::path &path, os::directory_mode mode) const noexcept
-  -> os::Result<os::dirfd>
+  -> os::Result<os::dir_fd>
 {
     if (mode != os::directory_mode::lookup && mode != os::directory_mode::read_only) {
         return unexpected{ make_error_code(EINVAL) };
@@ -795,11 +811,11 @@ auto Root::open_dir(const std::filesystem::path &path, os::directory_mode mode) 
         return unexpected{ handle.error() };
     }
 
-    return os::dirfd::adopt(std::move(*handle));
+    return os::dir_fd{ std::move(*handle) };
 }
 
 auto Root::create_directory(const std::filesystem::path &path,
-                            std::filesystem::perms perm) const noexcept -> os::Result<os::dirfd>
+                            std::filesystem::perms perm) const noexcept -> os::Result<os::dir_fd>
 {
     if (UNLIKELY(!valid())) {
         return unexpected{ make_error_code(EBADF) };
@@ -819,14 +835,11 @@ auto Root::create_directory(const std::filesystem::path &path,
         return unexpected{ std::move(r).error() };
     }
 
-    return os::open_dir(parent,
-                        parent_res->name,
-                        os::directory_mode::lookup,
-                        os::symlink_mode::no_follow);
+    return open_dir_at(parent, parent_res->name, open_flag::no_follow);
 }
 
 auto Root::create_directories(const std::filesystem::path &path,
-                              std::filesystem::perms perms) const noexcept -> os::Result<os::dirfd>
+                              std::filesystem::perms perms) const noexcept -> os::Result<os::dir_fd>
 {
     if (UNLIKELY(!valid())) {
         return unexpected{ make_error_code(EBADF) };
@@ -847,7 +860,7 @@ auto Root::create_directories(const std::filesystem::path &path,
 
     // Every component resolved — reopen the fd with O_DIRECTORY and return.
     if (partial.remaining.empty()) {
-        return os::open_dir(partial.fd.ref(), ".");
+        return open_dir_at(partial.fd.ref(), ".");
     }
 
     // Partial resolution: create the remaining components.
@@ -872,8 +885,7 @@ auto Root::create_directories(const std::filesystem::path &path,
             return unexpected{ std::move(mkres).error() };
         }
 
-        auto nfd_res =
-          os::open_dir(parent, name, os::directory_mode::lookup, os::symlink_mode::no_follow);
+        auto nfd_res = open_dir_at(parent, name, open_flag::no_follow);
         if (UNLIKELY(!nfd_res)) {
             return unexpected{ std::move(nfd_res).error() };
         }
