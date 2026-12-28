@@ -35,6 +35,16 @@ auto prctl(int option,
     return ret;
 }
 
+auto send_to_fd(file_descriptor_ref pidfd, int signal) noexcept -> Result<void>
+{
+    const auto ret = ::syscall(nr_pidfd_send_signal, pidfd.get(), signal, nullptr, 0U);
+    if (LIKELY(ret == 0)) {
+        return { };
+    }
+
+    return unexpected{ make_error_code(errno) };
+}
+
 } // namespace
 
 auto pidfd_open(pid_t pid) noexcept -> Result<os::file_descriptor>
@@ -47,14 +57,14 @@ auto pidfd_open(pid_t pid) noexcept -> Result<os::file_descriptor>
     return unexpected{ make_error_code(errno) };
 }
 
-auto pidfd_send_signal(os::file_descriptor_ref pidfd, signal_number signal) noexcept -> Result<void>
+auto pidfd_send_signal(file_descriptor_ref pidfd, signal_number signal) noexcept -> Result<void>
 {
-    const auto ret = ::syscall(nr_pidfd_send_signal, pidfd.get(), signal.native(), nullptr, 0U);
-    if (LIKELY(ret == 0)) {
-        return { };
-    }
+    return send_to_fd(pidfd, signal.native());
+}
 
-    return unexpected{ make_error_code(errno) };
+auto probe_process(file_descriptor_ref fd) noexcept -> Result<void>
+{
+    return send_to_fd(fd, 0);
 }
 
 wait_status::wait_status(int raw_status) noexcept
@@ -152,6 +162,17 @@ auto set_keep_capabilities(bool enabled) noexcept -> Result<void>
     return prctl(PR_SET_KEEPCAPS, enabled ? 1 : 0).transform([](int) { });
 }
 
+auto probe_bounding_capability(long cap) noexcept -> Result<bool>
+{
+    if (UNLIKELY(cap < 0)) {
+        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    }
+
+    return prctl(PR_CAPBSET_READ, static_cast<unsigned long>(cap)).transform([](int ret) {
+        return ret != 0;
+    });
+}
+
 auto set_no_new_privileges(bool state) noexcept -> Result<void>
 {
     return prctl(PR_SET_NO_NEW_PRIVS, state ? 1 : 0).transform([](int) { });
@@ -170,6 +191,19 @@ auto add_ambient_capability(long cap) noexcept -> Result<void>
 auto set_control_terminal(os::file_descriptor_ref fd) noexcept -> Result<void>
 {
     return details::ioctl(fd.get(), TIOCSCTTY, 0).transform([](int) { });
+}
+
+auto probe_process(pid_t pid) noexcept -> Result<void>
+{
+    if (UNLIKELY(pid <= 0)) {
+        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    }
+
+    if (UNLIKELY(::kill(pid, 0) < 0)) {
+        return unexpected{ make_error_code(errno) };
+    }
+
+    return { };
 }
 
 [[nodiscard]] auto kill_process(pid_t pid, signal_number signal) noexcept -> Result<void>
