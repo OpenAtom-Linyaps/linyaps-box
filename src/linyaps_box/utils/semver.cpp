@@ -4,12 +4,12 @@
 
 #include "linyaps_box/utils/semver.h"
 
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <charconv>
 #include <iterator>
 #include <stdexcept>
 
@@ -109,19 +109,17 @@ void parse_uint_segment(std::string_view input,
                       segment));
     }
 
-    unsigned int value{ 0 };
-    auto [ptr, ec] = std::from_chars(segment.data(), segment.data() + segment.size(), value);
-    if (UNLIKELY(ec == std::errc::result_out_of_range)) {
-        throw invalid_semver(
-          fmt::format("invalid semver '{}': {} is out of range ('{}')", input, label, segment));
-    }
-
-    if (UNLIKELY(ec != std::errc{ } || ptr != segment.data() + segment.size())) {
+    const auto parsed = parse_decimal<unsigned int>(segment);
+    if (UNLIKELY(!parsed)) {
+        if (parsed.error().kind == decimal_parse_errc::out_of_range) {
+            throw invalid_semver(
+              fmt::format("invalid semver '{}': {} is out of range ('{}')", input, label, segment));
+        }
         throw invalid_semver(
           fmt::format("invalid semver '{}': {} must be a number, got '{}'", input, label, segment));
     }
 
-    out = value;
+    out = *parsed;
 }
 
 int compare_prerelease(const std::string &a, const std::string &b) noexcept
