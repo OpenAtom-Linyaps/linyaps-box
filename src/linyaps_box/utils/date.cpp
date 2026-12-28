@@ -4,12 +4,12 @@
 
 #include "linyaps_box/utils/date.h"
 
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
 
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -65,14 +65,11 @@ inline auto parse_iso8601(std::string_view str) -> std::chrono::nanoseconds
 
     const auto parse_integer =
       [](std::string_view sv, std::size_t offset, std::size_t len) -> std::uint64_t {
-        std::uint64_t val{ 0 };
-
-        auto [ptr, ec] = std::from_chars(sv.data() + offset, sv.data() + offset + len, val);
-        if (UNLIKELY(ec != std::errc{ } || ptr != sv.data() + offset + len)) {
+        const auto parsed = parse_decimal<std::uint64_t>(sv.substr(offset, len));
+        if (UNLIKELY(!parsed)) {
             throw std::invalid_argument("number parsing failed");
         }
-
-        return val;
+        return *parsed;
     };
 
     const auto year = parse_integer(str, 0, 4);
@@ -157,13 +154,12 @@ inline auto parse_iso8601(std::string_view str) -> std::chrono::nanoseconds
 
 auto parse_pure_nanos(std::string_view str) -> std::chrono::nanoseconds
 {
-    std::uint64_t nanos = 0;
-    auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), nanos);
-
-    if (UNLIKELY(ec != std::errc{ } || ptr != str.data() + str.size())) {
+    const auto parsed = parse_decimal<std::uint64_t>(str);
+    if (UNLIKELY(!parsed)) {
         throw std::invalid_argument("invalid integer nanoseconds format");
     }
 
+    const auto nanos = *parsed;
     if (UNLIKELY(nanos > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))) {
         throw std::invalid_argument("nanoseconds value out of range");
     }

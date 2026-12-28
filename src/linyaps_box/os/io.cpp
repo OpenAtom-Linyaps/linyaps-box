@@ -6,12 +6,12 @@
 
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/syscall_nr.h"
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <sys/syscall.h>
 
 #include <array>
-#include <charconv>
 #include <system_error>
 
 #include <fcntl.h>
@@ -73,12 +73,12 @@ auto close_range_fallback(unsigned int first,
             continue;
         }
 
-        int fd{ 0 };
-        const auto [end, ec] = std::from_chars(name.data(), name.data() + name.size(), fd);
-        if (UNLIKELY(ec != std::errc{ } || end != name.data() + name.size())) {
+        const auto parsed = utils::parse_decimal<int>(name);
+        if (UNLIKELY(!parsed)) {
             continue;
         }
 
+        const int fd = *parsed;
         if (fd < 0 || fd == self_fd) {
             continue;
         }

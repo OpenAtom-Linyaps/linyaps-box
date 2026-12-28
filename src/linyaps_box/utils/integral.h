@@ -6,6 +6,7 @@
 
 #include "linyaps_box/utils/result.h"
 #include "linyaps_box/utils/span.h"
+#include "linyaps_box/utils/utils.h"
 
 #include <array>
 #include <cassert>
@@ -81,7 +82,7 @@ template <typename T>
     static_assert(std::is_integral_v<value_type>);
     static_assert(!std::is_same_v<value_type, bool>);
 
-    if (text.empty()) {
+    if (UNLIKELY(text.empty())) {
         return unexpected{
             decimal_parse_error{ decimal_parse_errc::empty, 0 },
         };
