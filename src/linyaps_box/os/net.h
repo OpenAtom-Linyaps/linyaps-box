@@ -251,22 +251,25 @@ public:
 
     ~ancillary_buffer_writer() noexcept = default;
 
-    template <typename Tag, typename T, typename = std::enable_if_t<!utils::is_span_v<T>>>
+    template <
+      typename Tag,
+      typename T,
+      typename = std::enable_if_t<!utils::is_span_v<T> && !std::is_same_v<Tag, sys::cmsg::rights>>>
     [[nodiscard]] auto try_push_back(const T &val) noexcept -> bool
     {
-        if constexpr (std::is_same_v<Tag, sys::cmsg::rights>) {
-            int raw_fd; // NOLINT
+        return try_push_raw(Tag::level, Tag::type, std::addressof(val), sizeof(T));
+    }
 
-            if constexpr (std::is_same_v<std::decay_t<T>, int>) {
-                raw_fd = val;
-            } else {
-                raw_fd = val.get();
-            }
+    template <typename Tag, typename = std::enable_if_t<std::is_same_v<Tag, sys::cmsg::rights>>>
+    [[nodiscard]] auto try_push_back(int fd) noexcept -> bool
+    {
+        return try_push_raw(Tag::level, Tag::type, &fd, sizeof(fd));
+    }
 
-            return try_push_raw(Tag::level, Tag::type, &raw_fd, sizeof(int));
-        } else {
-            return try_push_raw(Tag::level, Tag::type, std::addressof(val), sizeof(T));
-        }
+    template <typename Tag, typename = std::enable_if_t<std::is_same_v<Tag, sys::cmsg::rights>>>
+    [[nodiscard]] auto try_push_back(os::file_descriptor_ref fd) noexcept -> bool
+    {
+        return try_push_back<Tag>(fd.get());
     }
 
     template <typename Tag,
