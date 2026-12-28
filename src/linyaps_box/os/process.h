@@ -43,6 +43,10 @@ struct wait_result
 [[nodiscard]] auto pidfd_send_signal(os::file_descriptor_ref pidfd, signal_number signal) noexcept
   -> Result<void>;
 
+[[nodiscard]] auto probe_process(file_descriptor_ref fd) noexcept -> Result<void>;
+
+[[nodiscard]] auto probe_process(pid_t pid) noexcept -> Result<void>;
+
 [[nodiscard]] auto kill_process(pid_t pid, signal_number signal) noexcept -> Result<void>;
 
 [[nodiscard]] auto waitpid(pid_t pid, int options) noexcept -> Result<std::optional<wait_result>>;
@@ -50,6 +54,8 @@ struct wait_result
 [[nodiscard]] auto set_child_subreaper(bool enabled) noexcept -> Result<void>;
 
 [[nodiscard]] auto set_keep_capabilities(bool enabled) noexcept -> Result<void>;
+
+[[nodiscard]] auto probe_bounding_capability(long cap) noexcept -> Result<bool>;
 
 [[nodiscard]] auto set_no_new_privileges(bool state) noexcept -> Result<void>;
 
