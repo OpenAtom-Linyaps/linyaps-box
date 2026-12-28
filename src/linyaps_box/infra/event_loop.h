@@ -114,8 +114,9 @@ public:
                              T &target,
                              priority value = priority::normal) & -> os::Result<watcher>
     {
-        static_assert(is_strictly_nothrow_void_invocable_v<decltype(Method), T &, io_event>,
-                      "watch callbacks must accept io_event, return void, and be noexcept");
+        static_assert(is_strictly_nothrow_void_invocable_v<decltype(Method), T &, const io_event &>,
+                      "watch callbacks must accept io_event by value or const reference, return "
+                      "void, and be noexcept");
         static_assert(Method != nullptr, "watch callback must not be null");
         static_assert(!std::is_const_v<T>, "watch target must be mutable");
 
@@ -124,7 +125,7 @@ public:
           interest,
           std::addressof(target),
           [](void *object, io_event event) noexcept {
-              std::invoke(Method, *static_cast<T *>(object), event);
+              std::invoke(Method, *static_cast<T *>(object), std::as_const(event));
           },
           value);
     }

@@ -128,6 +128,33 @@ TEST(EventLoop, DispatchesToExistingNonMovableTarget)
     });
 }
 
+TEST(EventLoop, AcceptsConstReferenceCallback)
+{
+    struct receiver
+    {
+        unsigned calls{ 0 };
+
+        auto on_event(const io_event &event) noexcept -> void
+        {
+            ++calls;
+            EXPECT_TRUE(event.ready.contains(io_ready::read));
+            EXPECT_FALSE(event.scheduled);
+            read_byte(event.fd);
+        }
+    };
+
+    auto pipe = pipe_pair();
+    Loop loop;
+    receiver target;
+    auto watch =
+      os::throw_if_error(loop.watch<&receiver::on_event>(pipe[0], io_interest::read, target));
+
+    send_byte(pipe[1]);
+    run_until(loop, [&] {
+        return target.calls == 1;
+    });
+}
+
 TEST(EventLoop, DispatchesWritableReadiness)
 {
     auto pipe = pipe_pair();
