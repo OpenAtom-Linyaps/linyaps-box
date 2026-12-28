@@ -166,4 +166,89 @@ TEST(StreamReadAll, ReportsMissingFile)
     EXPECT_EQ(content.error(), std::make_error_code(std::errc::no_such_file_or_directory));
 }
 
+TEST(StreamReadTo, ReadsWholeFile)
+{
+    const temp_dir dir;
+    const auto file = dir.write("values", "1234567890");
+    auto fd = os::throw_if_error(open_for_reading(file));
+
+    std::array<std::byte, 16> buffer{ };
+    const auto size = io::read_to(fd.ref(), utils::span{ buffer });
+    ASSERT_TRUE(size);
+    EXPECT_EQ(*size, 10U);
+
+    const std::string_view content{ reinterpret_cast<const char *>(buffer.data()), *size };
+    EXPECT_EQ(content, "1234567890");
+}
+
+TEST(StreamReadTo, EmptyFileReturnsZero)
+{
+    const temp_dir dir;
+    const auto file = dir.write("empty", "");
+    auto fd = os::throw_if_error(open_for_reading(file));
+
+    std::array<std::byte, 16> buffer{ };
+    const auto size = io::read_to(fd.ref(), utils::span{ buffer });
+    ASSERT_TRUE(size);
+    EXPECT_EQ(*size, 0U);
+}
+
+TEST(StreamReadTo, ExactFitSucceeds)
+{
+    const temp_dir dir;
+    const auto file = dir.write("exact", "hello");
+    auto fd = os::throw_if_error(open_for_reading(file));
+
+    std::array<std::byte, 5> buffer{ };
+    const auto size = io::read_to(fd.ref(), utils::span{ buffer });
+    ASSERT_TRUE(size);
+    EXPECT_EQ(*size, 5U);
+}
+
+TEST(StreamReadTo, RejectsDataBeyondOutput)
+{
+    const temp_dir dir;
+    const auto file = dir.write("large", "hello!");
+    auto fd = os::throw_if_error(open_for_reading(file));
+
+    std::array<std::byte, 5> buffer{ };
+    const auto size = io::read_to(fd.ref(), utils::span{ buffer });
+    ASSERT_FALSE(size);
+    EXPECT_EQ(size.error(), std::make_error_code(std::errc::value_too_large));
+}
+
+TEST(StreamReadTo, HandlesEmptyOutput)
+{
+    const temp_dir dir;
+    const auto empty = dir.write("empty", "");
+    auto empty_fd = os::throw_if_error(open_for_reading(empty));
+
+    const auto empty_size = io::read_to(empty_fd.ref(), utils::span<std::byte>{ });
+    ASSERT_TRUE(empty_size);
+    EXPECT_EQ(*empty_size, 0U);
+
+    const auto nonempty = dir.write("nonempty", "x");
+    auto nonempty_fd = os::throw_if_error(open_for_reading(nonempty));
+    const auto nonempty_size = io::read_to(nonempty_fd.ref(), utils::span<std::byte>{ });
+    ASSERT_FALSE(nonempty_size);
+    EXPECT_EQ(nonempty_size.error(), std::make_error_code(std::errc::value_too_large));
+}
+
+TEST(StreamReadTo, ReadsFromCurrentOffset)
+{
+    const temp_dir dir;
+    const auto file = dir.write("offset", "0123456789");
+    auto fd = os::throw_if_error(open_for_reading(file));
+
+    std::array<std::byte, 4> head{ };
+    EXPECT_EQ(os::throw_if_error(os::read(fd, head)), head.size());
+
+    std::array<std::byte, 16> tail{ };
+    const auto size = io::read_to(fd.ref(), utils::span{ tail });
+    ASSERT_TRUE(size);
+    EXPECT_EQ(*size, 6U);
+    const std::string_view content{ reinterpret_cast<const char *>(tail.data()), *size };
+    EXPECT_EQ(content, "456789");
+}
+
 } // namespace

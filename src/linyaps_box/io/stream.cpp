@@ -77,6 +77,38 @@ auto read_all(os::file_descriptor_ref fd, std::size_t hint) noexcept -> os::Resu
     return out;
 }
 
+auto read_to(os::file_descriptor_ref fd, utils::span<std::byte> output) noexcept
+  -> os::Result<std::size_t>
+{
+    std::size_t used{ 0 };
+    while (used < output.size()) {
+        auto n = os::read(fd, output.subspan(used));
+        if (UNLIKELY(!n)) {
+            return os::unexpected{ n.error() };
+        }
+
+        if (*n == 0) {
+            return used;
+        }
+
+        used += *n;
+    }
+
+    // The output is full. Probe one more byte to distinguish an exact fit
+    // followed by EOF from data that actually exceeds the output capacity.
+    std::byte extra{ };
+    const auto probe = os::read(fd, utils::span{ &extra, 1 });
+    if (UNLIKELY(!probe)) {
+        return os::unexpected{ probe.error() };
+    }
+
+    if (UNLIKELY(*probe != 0)) {
+        return os::unexpected{ std::make_error_code(std::errc::value_too_large) };
+    }
+
+    return used;
+}
+
 auto read_all(const std::filesystem::path &path) noexcept -> os::Result<std::string>
 {
     auto fd = os::open(path, { os::sys::open_flag::cloexec, os::sys::access_mode::read_only });
