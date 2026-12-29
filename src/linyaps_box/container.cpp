@@ -642,9 +642,10 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
                                           nullptr,
                                           MS_BIND,
                                           nullptr);
+                        } else if (cgroup_dest.error() == std::errc::no_such_file_or_directory) {
+                            LINYAPS_BOX_LOG_DEBUG("/sys/fs/cgroup not found, skipping mask");
                         } else {
-                            LINYAPS_BOX_LOG_DEBUG("/sys/fs/cgroup not found ({}), skipping mask",
-                                                  cgroup_dest.error().message());
+                            throw std::system_error(cgroup_dest.error(), "open /sys/fs/cgroup");
                         }
                     }
                 } else {
