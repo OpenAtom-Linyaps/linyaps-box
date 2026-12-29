@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "gtest_compat.h" // IWYU pragma: keep
-#include "linyaps_box/infra/procfs.h"
+#include "linyaps_box/infra/procfs/process.h"
 
 #include <fmt/format.h>
 

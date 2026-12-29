@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "linyaps_box/infra/procfs.h"
+#include "linyaps_box/infra/procfs/process.h"
 #include "linyaps_box/os/file_describer.h"
 #include "linyaps_box/os/result.h"
 #include "linyaps_box/os/signal.h"

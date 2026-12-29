@@ -2,16 +2,19 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/infra/detail/descriptor_access.h"
+#include "linyaps_box/infra/procfs/detail/descriptor_access.h"
 
+#include "linyaps_box/infra/procfs/detail/lookup.h"
 #include "linyaps_box/utils/utils.h"
 
 #include <fmt/format.h>
 
-#include <unistd.h>
+#include <system_error>
+#include <utility>
 
 namespace linyaps_box::infra::detail {
 
+using os::dir_fd;
 using os::file_descriptor;
 using os::file_descriptor_ref;
 using os::unexpected;
@@ -19,19 +22,13 @@ using os::sys::access_mode;
 using os::sys::open_flag;
 using os::sys::open_option;
 
-auto descriptor_access::open(const procfs_mount &proc) -> os::Result<descriptor_access>
+auto descriptor_access::open(const procfs &proc) -> os::Result<descriptor_access>
 {
-    auto owner = proc.self_pid();
-    if (UNLIKELY(!owner)) {
-        return unexpected{ owner.error() };
-    }
-
-    auto dir = proc.open_self_fd_directory();
-    if (UNLIKELY(!dir)) {
-        return unexpected{ dir.error() };
-    }
-
-    return descriptor_access{ proc, std::move(*dir), *owner };
+    return proc_lookup::self_pid(proc).and_then([&proc](pid_t owner) {
+        return proc_lookup::open_self_fd_directory(proc).transform([&proc, owner](dir_fd dir) {
+            return descriptor_access{ proc, std::move(dir), owner };
+        });
+    });
 }
 
 auto descriptor_access::check_identity() const -> os::Result<void>
@@ -40,7 +37,7 @@ auto descriptor_access::check_identity() const -> os::Result<void>
         return unexpected{ std::make_error_code(std::errc::bad_file_descriptor) };
     }
 
-    const auto current = proc_.self_pid();
+    const auto current = proc_lookup::self_pid(proc_);
     if (UNLIKELY(!current)) {
         return unexpected{ current.error() };
     }

@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/infra/procfs_mount.h"
+#include "linyaps_box/infra/procfs/detail/lookup.h"
 
-#include "linyaps_box/infra/detail/path_lookup.h"
 #include "linyaps_box/io/stream.h"
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/utils/integral.h"
@@ -16,6 +15,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -23,12 +23,10 @@
 #include <system_error>
 #include <utility>
 
-namespace linyaps_box::infra {
+namespace linyaps_box::infra::detail {
 
 namespace {
-using detail::fallback_policy;
-using detail::pin_component;
-using detail::try_kernel;
+
 using os::dir_fd;
 using os::file_descriptor;
 using os::file_descriptor_ref;
@@ -36,13 +34,21 @@ using os::unexpected;
 using os::sys::access_mode;
 using os::sys::open_flag;
 using os::sys::open_option;
-
 using os::sys::openat2_resolve;
 using std::filesystem::path;
+using optional_fd = std::optional<file_descriptor>;
 
 constexpr auto descriptor_fallback = fallback_policy::probe_eperm;
+
+constexpr auto resolve =
+  openat2_resolve::beneath | openat2_resolve::no_symlinks | openat2_resolve::no_xdev;
 constexpr auto safe_flags = open_flag::cloexec | open_flag::no_follow;
 constexpr open_option directory{ safe_flags | open_flag::directory, access_mode::path };
+
+constexpr auto same_inode(const struct stat &a, const struct stat &b) noexcept -> bool
+{
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
 
 auto mount_id_from_statx(file_descriptor_ref fd) -> os::Result<std::optional<std::uint64_t>>
 {
@@ -68,8 +74,6 @@ auto regular_stat(file_descriptor_ref fd) -> os::Result<struct stat>
     return st;
 }
 
-// The caller controls this procfs view, including fdinfo. Type checks
-// reject some substitutions but cannot establish the provenance of a mount.
 auto read_fdinfo(file_descriptor_ref root, file_descriptor_ref fd, pid_t self_pid)
   -> os::Result<std::string>
 {
@@ -231,8 +235,6 @@ auto parse_fdinfo(std::string_view content) -> os::Result<fdinfo>
         }
     }
 
-    // Reaching `ino` means all mandatory fields were seen; `ino` itself is
-    // optional on pre-5.14 kernels.
     if (UNLIKELY(expected != next_state::ino && expected != next_state::done)) {
         return unexpected{ std::make_error_code(std::errc::protocol_error) };
     }
@@ -258,8 +260,6 @@ auto mount_id_from_fdinfo(file_descriptor_ref root, file_descriptor_ref fd, pid_
         return unexpected{ st.error() };
     }
 
-    // fdinfo gained the inode number in Linux 5.14, verify it whenever present
-    // and tolerate its absence on older kernels.
     if (UNLIKELY(info->ino && *info->ino != static_cast<std::uint64_t>(st->st_ino))) {
         return unexpected{ std::make_error_code(std::errc::state_not_recoverable) };
     }
@@ -283,145 +283,204 @@ auto read_self_pid(file_descriptor_ref root) -> os::Result<pid_t>
     return static_cast<pid_t>(*pid);
 }
 
-struct legacy_lookup
+auto optional_entry(os::Result<file_descriptor> entry) -> os::Result<optional_fd>
 {
-    enum class source : std::uint8_t { statx, fdinfo };
-
-    file_descriptor_ref root;
-    pid_t self;
-    source backend;
-    std::uint64_t mount_id;
-
-    static auto start(file_descriptor_ref root) -> os::Result<legacy_lookup>
-    {
-        const auto pid = read_self_pid(root);
-        if (UNLIKELY(!pid)) {
-            return unexpected{ pid.error() };
+    if (UNLIKELY(!entry)) {
+        if (entry.error() == std::errc::no_such_file_or_directory) {
+            return std::nullopt;
         }
 
-        const auto id = mount_id_from_statx(root);
-        if (id && *id) {
-            return legacy_lookup{ root, *pid, source::statx, **id };
-        }
-
-        if (!id && id.error() != std::errc::function_not_supported) {
-            return unexpected{ id.error() };
-        }
-
-        return mount_id_from_fdinfo(root, root, *pid).transform([&](std::uint64_t value) {
-            return legacy_lookup{ root, *pid, source::fdinfo, value };
-        });
+        return unexpected{ entry.error() };
     }
 
-    [[nodiscard]] auto read_mount_id(file_descriptor_ref fd) const -> os::Result<std::uint64_t>
-    {
-        if (backend == source::fdinfo) {
-            return mount_id_from_fdinfo(root, fd, self);
-        }
+    return optional_fd{ std::move(*entry) };
+}
 
-        const auto id = mount_id_from_statx(fd);
-        if (UNLIKELY(!id)) {
-            return unexpected{ id.error() };
-        }
-
-        if (UNLIKELY(!*id)) {
-            return unexpected{ std::make_error_code(std::errc::operation_not_supported) };
-        }
-
-        return **id;
+auto required(os::Result<optional_fd> entry) -> os::Result<file_descriptor>
+{
+    if (UNLIKELY(!entry)) {
+        return unexpected{ entry.error() };
     }
 
-    [[nodiscard]] auto check_mount(file_descriptor_ref fd) const -> os::Result<void>
-    {
-        const auto actual = read_mount_id(fd);
-        if (UNLIKELY(!actual)) {
-            return unexpected{ actual.error() };
-        }
-
-        if (UNLIKELY(*actual != mount_id)) {
-            return unexpected{ std::make_error_code(std::errc::cross_device_link) };
-        }
-
-        return { };
+    if (UNLIKELY(!*entry)) {
+        return unexpected{ std::make_error_code(std::errc::no_such_file_or_directory) };
     }
 
-    [[nodiscard]] auto pin(file_descriptor_ref parent,
-                           const path &name,
-                           bool require_directory) const -> os::Result<file_descriptor>
-    {
-        auto entry = pin_component(parent, name, require_directory);
-        if (UNLIKELY(!entry)) {
-            return unexpected{ entry.error() };
-        }
-
-        if (auto check = check_mount(*entry); UNLIKELY(!check)) {
-            return unexpected{ check.error() };
-        }
-
-        return entry;
-    }
-
-    [[nodiscard]] auto self_fd_directory() const -> os::Result<dir_fd>
-    {
-        const auto process = pin(root, fmt::format("{}", self), true);
-        if (UNLIKELY(!process)) {
-            return unexpected{ process.error() };
-        }
-
-        return pin(*process, "fd", true).transform([](file_descriptor fd) {
-            return dir_fd{ std::move(fd) };
-        });
-    }
-};
+    return std::move(**entry);
+}
 
 } // namespace
 
-auto procfs_mount::open() -> os::Result<procfs_mount>
+auto proc_lookup::legacy_lookup::start(file_descriptor_ref root) -> os::Result<legacy_lookup>
 {
-    return os::open("/proc", directory).and_then(capture);
-}
-
-auto procfs_mount::capture(file_descriptor fd) -> os::Result<procfs_mount>
-{
-    const auto fs = os::fstatfs(fd);
-    if (UNLIKELY(!fs)) {
-        return unexpected{ fs.error() };
+    const auto pid = read_self_pid(root);
+    if (UNLIKELY(!pid)) {
+        return unexpected{ pid.error() };
     }
 
-    const auto st = os::fstat(fd);
+    const auto id = mount_id_from_statx(root);
+    if (id && *id) {
+        return legacy_lookup{ root, *pid, source::statx, **id };
+    }
+
+    if (!id && id.error() != std::errc::function_not_supported) {
+        return unexpected{ id.error() };
+    }
+
+    return mount_id_from_fdinfo(root, root, *pid).transform([&](std::uint64_t value) {
+        return legacy_lookup{ root, *pid, source::fdinfo, value };
+    });
+}
+
+auto proc_lookup::legacy_lookup::read_mount_id(file_descriptor_ref fd) const
+  -> os::Result<std::uint64_t>
+{
+    if (backend == source::fdinfo) {
+        return mount_id_from_fdinfo(root, fd, self);
+    }
+
+    const auto id = mount_id_from_statx(fd);
+    if (UNLIKELY(!id)) {
+        return unexpected{ id.error() };
+    }
+
+    if (UNLIKELY(!*id)) {
+        return unexpected{ std::make_error_code(std::errc::operation_not_supported) };
+    }
+
+    return **id;
+}
+
+auto proc_lookup::legacy_lookup::check_mount(file_descriptor_ref fd) const -> os::Result<void>
+{
+    const auto actual = read_mount_id(fd);
+    if (UNLIKELY(!actual)) {
+        return unexpected{ actual.error() };
+    }
+
+    if (UNLIKELY(*actual != mount_id)) {
+        return unexpected{ std::make_error_code(std::errc::cross_device_link) };
+    }
+
+    return { };
+}
+
+auto proc_lookup::legacy_lookup::pin(file_descriptor_ref parent,
+                                     const path &name,
+                                     bool require_directory) const -> os::Result<file_descriptor>
+{
+    auto entry = pin_component(parent, name, require_directory);
+    if (UNLIKELY(!entry)) {
+        return unexpected{ entry.error() };
+    }
+
+    if (auto check = check_mount(*entry); UNLIKELY(!check)) {
+        return unexpected{ check.error() };
+    }
+
+    return entry;
+}
+
+auto proc_lookup::legacy_lookup::self_fd_directory() const -> os::Result<dir_fd>
+{
+    const auto process = pin(root, fmt::format("{}", self), true);
+    if (UNLIKELY(!process)) {
+        return unexpected{ process.error() };
+    }
+
+    return pin(*process, "fd", true).transform([](file_descriptor fd) {
+        return dir_fd{ std::move(fd) };
+    });
+}
+
+auto proc_lookup::legacy_lookup::reopen_regular(file_descriptor_ref located, access_mode mode) const
+  -> os::Result<file_descriptor>
+{
+    const auto st = regular_stat(located);
     if (UNLIKELY(!st)) {
         return unexpected{ st.error() };
     }
 
-    if (UNLIKELY(fs->f_type != PROC_SUPER_MAGIC || st->st_ino != 1 || !S_ISDIR(st->st_mode))) {
-        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    // Reopen the pinned object through its own magic link, never the original name.
+    const auto dir = self_fd_directory();
+    if (UNLIKELY(!dir)) {
+        return unexpected{ dir.error() };
     }
 
-    if (auto pid = read_self_pid(fd); UNLIKELY(!pid)) {
-        return unexpected{ pid.error() };
+    const auto number = fmt::format("{}", located);
+    const auto link = pin(dir->ref(), number, false);
+    if (UNLIKELY(!link)) {
+        return unexpected{ link.error() };
     }
 
-    return procfs_mount{ dir_fd{ std::move(fd) } };
+    auto file = os::openat(*dir, number, { open_flag::cloexec | open_flag::no_ctty, mode });
+    if (UNLIKELY(!file)) {
+        return unexpected{ file.error() };
+    }
+
+    if (auto check = check_mount(*file); UNLIKELY(!check)) {
+        return unexpected{ check.error() };
+    }
+
+    const auto reopened = os::fstat(*file);
+    if (UNLIKELY(!reopened)) {
+        return unexpected{ reopened.error() };
+    }
+
+    if (UNLIKELY(!same_inode(*st, *reopened))) {
+        return unexpected{ std::make_error_code(std::errc::state_not_recoverable) };
+    }
+
+    return file;
 }
 
-auto procfs_mount::duplicate() const -> os::Result<procfs_mount>
+auto proc_lookup::legacy_lookup::locate(file_descriptor_ref parent,
+                                        const path &relative,
+                                        open_option option) const -> os::Result<optional_fd>
 {
-    return os::fcntl_dupfd_cloexec(root_.ref(), 0).transform([](file_descriptor fd) {
-        return procfs_mount{ dir_fd{ std::move(fd) } };
+    optional_fd current;
+    const auto leaf_name = std::prev(relative.end());
+    for (auto part = relative.begin(); part != leaf_name; ++part) {
+        auto next = pin(parent, *part, true);
+        if (UNLIKELY(!next)) {
+            return unexpected{ next.error() };
+        }
+
+        current.emplace(std::move(*next));
+        parent = current->ref();
+    }
+
+    const bool require_directory = option.flags().contains(open_flag::directory);
+    auto leaf = optional_entry(pin_component(parent, *leaf_name, require_directory));
+    if (!leaf || !*leaf) {
+        return leaf;
+    }
+
+    if (auto check = check_mount(**leaf); UNLIKELY(!check)) {
+        return unexpected{ check.error() };
+    }
+
+    const auto mode = option.acc_mode();
+    if (mode == access_mode::path) {
+        return leaf;
+    }
+
+    return reopen_regular(**leaf, mode).transform([](file_descriptor fd) {
+        return optional_fd{ std::move(fd) };
     });
 }
 
-auto procfs_mount::self_pid() const -> os::Result<pid_t>
+auto proc_lookup::self_pid(const procfs &proc) -> os::Result<pid_t>
 {
-    return read_self_pid(root_.ref());
+    return read_self_pid(proc.root_.ref());
 }
 
-auto procfs_mount::open_self_fd_directory() const -> os::Result<dir_fd>
+auto proc_lookup::open_self_fd_directory(const procfs &proc) -> os::Result<dir_fd>
 {
     // The mounted PID view can differ from getpid() after CLONE_NEWPID.
     constexpr auto self_resolve =
       openat2_resolve::beneath | openat2_resolve::no_magic_links | openat2_resolve::no_xdev;
-    auto attempt = try_kernel(root_,
+    auto attempt = try_kernel(proc.root_,
                               "self/fd",
                               { directory, std::filesystem::perms::none, self_resolve },
                               descriptor_fallback);
@@ -431,9 +490,49 @@ auto procfs_mount::open_self_fd_directory() const -> os::Result<dir_fd>
         });
     }
 
-    return legacy_lookup::start(root_.ref()).and_then([](const legacy_lookup &legacy) {
+    return legacy_lookup::start(proc.root_.ref()).and_then([](const legacy_lookup &legacy) {
         return legacy.self_fd_directory();
     });
 }
 
-} // namespace linyaps_box::infra
+auto proc_lookup::open(const path &relative, open_option option) -> os::Result<file_descriptor>
+{
+    return required(locate(root_, relative, option));
+}
+
+auto proc_lookup::locate(const dir_fd &parent, const path &relative, open_option option)
+  -> os::Result<optional_fd>
+{
+    const auto mode = option.acc_mode();
+    if (legacy_) {
+        return legacy_->locate(parent.ref(), relative, option);
+    }
+
+    auto attempt = try_kernel(parent,
+                              root_,
+                              relative,
+                              { option, std::filesystem::perms::none, resolve },
+                              policy_);
+    if (attempt.fallback) {
+        auto legacy = legacy_lookup::start(root_.ref());
+        if (UNLIKELY(!legacy)) {
+            return unexpected{ legacy.error() };
+        }
+
+        legacy_.emplace(*legacy);
+        return legacy_->locate(parent.ref(), relative, option);
+    }
+
+    auto entry = optional_entry(std::move(attempt.entry));
+    if (!entry || !*entry || mode == access_mode::path) {
+        return entry;
+    }
+
+    if (auto st = regular_stat(**entry); UNLIKELY(!st)) {
+        return unexpected{ st.error() };
+    }
+
+    return entry;
+}
+
+} // namespace linyaps_box::infra::detail
