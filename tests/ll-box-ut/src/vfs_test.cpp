@@ -13,18 +13,21 @@
 //   - fifo/socket removal tests (fifo/socket creation requires mknod)
 
 #include "gtest_compat.h"
+#include "linyaps_box/infra/detail/path_lookup.h"
 #include "linyaps_box/infra/rootfs.h"
 #include "linyaps_box/os/fs.h"
 
 #include <fmt/std.h>
 
 #include <array>
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1399,6 +1402,43 @@ INSTANTIATE_TEST_SUITE_P(CreateHardlinkCases,
                          [](const ::testing::TestParamInfo<CreateHardlinkCase> &info) {
                              return std::string{ info.param.name };
                          });
+
+TEST(VfsDirFd, TakesOwnershipOfDirectory)
+{
+    static_assert(std::is_nothrow_constructible_v<os::dir_fd, os::file_descriptor>);
+    static_assert(!std::is_convertible_v<os::file_descriptor, os::dir_fd>);
+
+    TempDir d;
+    auto fd = os::throw_if_error(os::open(
+      d.path(),
+      { os::sys::open_flag::cloexec | os::sys::open_flag::directory, os::sys::access_mode::path }));
+    const auto original = fd.get();
+    os::dir_fd dir{ std::move(fd) };
+    EXPECT_FALSE(fd.valid());
+    EXPECT_EQ(dir.get(), original);
+    EXPECT_TRUE(os::mkdirat(dir, "child", mkdirs_perm));
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "child"));
+}
+
+TEST(VfsDirFd, PinDirectoryRejectsNonDirectories)
+{
+    using infra::detail::pin_component;
+
+    TempDir d;
+    write_file(d.path() / "regular", "test");
+    std::filesystem::create_directory(d.path() / "dir");
+    std::filesystem::create_directory_symlink("dir", d.path() / "link");
+    const auto parent = os::throw_if_error(os::open(
+      d.path(),
+      { os::sys::open_flag::cloexec | os::sys::open_flag::directory, os::sys::access_mode::path }));
+    EXPECT_TRUE(pin_component(parent, "dir", true));
+    for (const auto *name : { "regular", "link" }) {
+        EXPECT_TRUE(pin_component(parent, name));
+        const auto result = pin_component(parent, name, true);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), std::errc::not_a_directory);
+    }
+}
 
 struct CreateDirectoriesCase
 {

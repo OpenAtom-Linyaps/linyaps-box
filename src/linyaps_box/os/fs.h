@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -406,7 +407,12 @@ enum class directory_mode : uint8_t { lookup, read_only };
 class dir_fd
 {
 public:
-    explicit dir_fd(file_descriptor handle);
+    // Precondition: handle is valid and refers to a directory.
+    explicit dir_fd(file_descriptor handle) noexcept
+        : handle_(std::move(handle))
+    {
+        assert(handle_.valid());
+    }
 
     dir_fd(const dir_fd &) = delete;
     auto operator=(const dir_fd &) -> dir_fd & = delete;
@@ -625,10 +631,9 @@ private:
 
 [[nodiscard]] auto set_nonblock(file_descriptor_ref fd, bool enabled) noexcept -> Result<void>;
 
-// Legacy procfs path helpers.
 [[nodiscard]] auto proc_path(file_descriptor_ref fd) -> std::filesystem::path;
 
-// TODO: migrate to infra::profs
+// TODO: move procfs-based helpers into infra::procfs
 [[nodiscard]] auto current_path(file_descriptor_ref fd) -> std::filesystem::path;
 
 [[nodiscard]] auto fcntl_dupfd(os::file_descriptor_ref fd, int newfd) noexcept

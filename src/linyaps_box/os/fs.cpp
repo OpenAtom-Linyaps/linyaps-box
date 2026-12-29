@@ -21,7 +21,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <stdexcept>
 #include <system_error>
 
 #include <dirent.h>
@@ -124,23 +123,6 @@ auto open_option::from_raw(unsigned int raw) noexcept -> Result<open_option>
     return open_option(flag, mode);
 }
 } // namespace sys
-
-dir_fd::dir_fd(file_descriptor handle)
-    : handle_(std::move(handle))
-{
-    if (UNLIKELY(!handle_.valid())) {
-        throw std::logic_error("cannot construct dir_fd from an empty file descriptor owner");
-    }
-
-    const auto st = fstat(handle_.ref());
-    if (UNLIKELY(!st)) {
-        throw std::system_error(st.error(), "failed to stat directory descriptor");
-    }
-
-    if (UNLIKELY(to_fs_file_type(st->st_mode) != std::filesystem::file_type::directory)) {
-        throw std::logic_error("dir_fd requires a directory descriptor");
-    }
-}
 
 auto open(const std::filesystem::path &path,
           sys::open_option opt,
