@@ -2,11 +2,14 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#include "linyaps_box/infra/procfs.h"
+#include "linyaps_box/infra/procfs/process.h"
 
 #include "linyaps_box/utils/utils.h"
 
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include <system_error>
 
 namespace linyaps_box::infra {

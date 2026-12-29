@@ -5,6 +5,7 @@
 #pragma once
 
 #include "linyaps_box/os/result.h"
+#include "linyaps_box/utils/utils.h"
 
 #include <cstdint>
 #include <string_view>
@@ -50,7 +51,7 @@ constexpr auto format_as(process_state s) noexcept -> std::string_view
         return "unknown"sv;
     }
 
-    __builtin_unreachable();
+    utils::unreachable("unknown process_state");
 }
 
 struct process_stat

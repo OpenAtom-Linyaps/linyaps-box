@@ -332,11 +332,13 @@ set(linyaps-box_LIBRARY_SOURCE
     src/linyaps_box/container_status.cpp
     src/linyaps_box/impl/disabled_cgroup_manager.cpp
     src/linyaps_box/infra/detail/path_lookup.cpp
-    src/linyaps_box/infra/detail/descriptor_access.cpp
     src/linyaps_box/infra/event_loop.cpp
     src/linyaps_box/infra/process_handle.cpp
-    src/linyaps_box/infra/procfs.cpp
-    src/linyaps_box/infra/procfs_mount.cpp
+    src/linyaps_box/infra/procfs/detail/descriptor_access.cpp
+    src/linyaps_box/infra/procfs/detail/lookup.cpp
+    src/linyaps_box/infra/procfs/process.cpp
+    src/linyaps_box/infra/procfs/procfs.cpp
+    src/linyaps_box/infra/procfs/sysctl.cpp
     src/linyaps_box/infra/ringbuffer.cpp
     src/linyaps_box/infra/rootfs.cpp
     src/linyaps_box/infra/unix_socket.cpp
