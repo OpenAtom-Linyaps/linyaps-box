@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <chrono>
 #include <random>
-#include <thread>
 
 #include <unistd.h>
 
@@ -34,22 +33,19 @@ auto gen_random_string(std::size_t len) noexcept -> std::string
                                          "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                                          "abcdefghijklmnopqrstuvwxyz";
 
-    thread_local std::mt19937 gen = []() noexcept -> std::mt19937 {
+    static std::mt19937 gen = []() noexcept -> std::mt19937 {
         try {
             return std::mt19937{ std::random_device{ }() };
         } catch (...) {
-            auto now = static_cast<std::size_t>(
+            const auto now = static_cast<std::uint64_t>(
               std::chrono::high_resolution_clock::now().time_since_epoch().count());
 
             const auto pid = static_cast<std::uint64_t>(::getpid());
-            const auto tid = std::hash<std::thread::id>{ }(std::this_thread::get_id());
-
-            const auto addr = reinterpret_cast<std::uintptr_t>(&now);
+            const auto addr = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&now));
 
             std::seed_seq seq{
                 static_cast<std::uint32_t>(now),         static_cast<std::uint32_t>(now >> 32U),
-                static_cast<std::uint32_t>(pid),         static_cast<std::uint32_t>(tid),
-                static_cast<std::uint32_t>(tid >> 32U),  static_cast<std::uint32_t>(addr),
+                static_cast<std::uint32_t>(pid),         static_cast<std::uint32_t>(addr),
                 static_cast<std::uint32_t>(addr >> 32U),
             };
 
