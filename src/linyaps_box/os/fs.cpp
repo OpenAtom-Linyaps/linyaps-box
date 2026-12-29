@@ -128,19 +128,13 @@ auto open(const std::filesystem::path &path,
           sys::open_option opt,
           std::filesystem::perms perm) noexcept -> Result<os::file_descriptor>
 {
-    while (true) {
-        const auto fd =
-          ::open(path.c_str(), static_cast<int>(opt.to_native()), static_cast<mode_t>(perm));
-        if (LIKELY(fd >= 0)) {
-            return os::file_descriptor{ fd };
-        }
-
-        if (UNLIKELY(errno == EINTR)) {
-            continue;
-        }
-
-        return unexpected{ make_error_code(errno) };
+    const auto fd =
+      ::open(path.c_str(), static_cast<int>(opt.to_native()), static_cast<mode_t>(perm));
+    if (LIKELY(fd >= 0)) {
+        return os::file_descriptor{ fd };
     }
+
+    return unexpected{ make_error_code(errno) };
 }
 
 auto openat(at_base base,
@@ -148,21 +142,15 @@ auto openat(at_base base,
             sys::open_option opt,
             std::filesystem::perms perm) noexcept -> Result<os::file_descriptor>
 {
-    while (true) {
-        const auto fd = ::openat(base.get(),
-                                 path.c_str(),
-                                 static_cast<int>(opt.to_native()),
-                                 static_cast<mode_t>(perm));
-        if (LIKELY(fd >= 0)) {
-            return os::file_descriptor{ fd };
-        }
-
-        if (UNLIKELY(errno == EINTR)) {
-            continue;
-        }
-
-        return unexpected{ make_error_code(errno) };
+    const auto fd = ::openat(base.get(),
+                             path.c_str(),
+                             static_cast<int>(opt.to_native()),
+                             static_cast<mode_t>(perm));
+    if (LIKELY(fd >= 0)) {
+        return os::file_descriptor{ fd };
     }
+
+    return unexpected{ make_error_code(errno) };
 }
 
 #if defined(O_LARGEFILE) && (O_LARGEFILE != 0)
@@ -212,9 +200,6 @@ auto openat2(at_base base, const std::filesystem::path &path, const sys::open_ho
         }
 
         const int error = errno;
-        if (error == EINTR) {
-            continue;
-        }
 
         // O_NONBLOCK can signal a conflicting file lease, preserve it for the
         // caller instead of retrying.
