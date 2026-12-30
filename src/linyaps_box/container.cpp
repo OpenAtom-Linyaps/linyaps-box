@@ -494,6 +494,14 @@ auto do_remount(const remount_t &mount) -> void
     return std::move(*ret);
 }
 
+void set_root_propagation(unsigned long flags)
+{
+    // After pivot_root the container may hide /proc/self/fd or omit procfs entirely.
+    if (flags != 0) {
+        syscall_mount(nullptr, "/", nullptr, flags, nullptr);
+    }
+}
+
 auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long flags) -> void
 {
     LINYAPS_BOX_LOG_DEBUG("mount propagation flags");
@@ -783,16 +791,7 @@ public:
             prop = MS_REC | MS_PRIVATE;
         }
 
-        if (prop != 0) {
-            // change the propagation type of rootfs mountpoint to configured type
-            // otherwise bind mount will inherit the propagation type of rootfs mountpoint
-            const auto root_fd = os::throw_if_error(
-              os::openat(os::at_base::cwd(),
-                         "/",
-                         { os::sys::open_flag::directory | os::sys::open_flag::cloexec,
-                           os::sys::access_mode::path }));
-            do_propagation_mount(root_fd, prop);
-        }
+        set_root_propagation(prop);
 
         if (!has_mount_ns) {
             LINYAPS_BOX_LOG_DEBUG("no unshared mount namespace");
@@ -1424,12 +1423,7 @@ void do_pivot_root(const container &container,
         throw std::system_error(errno, std::system_category(), "chdir");
     }
 
-    // restore the propagation type of rootfs mountpoint
-    const auto root_fd = os::throw_if_error(os::open(
-      "/",
-      { os::sys::open_flag::directory | os::sys::open_flag::cloexec, os::sys::access_mode::path },
-      std::filesystem::perms::none));
-    do_propagation_mount(root_fd, container.rootfs_propagation());
+    set_root_propagation(container.rootfs_propagation());
 }
 
 void start_container_hooks(const container &container, const container_status &status)
