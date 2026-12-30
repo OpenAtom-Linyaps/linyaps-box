@@ -798,6 +798,7 @@ auto rootfs::readlink(const std::filesystem::path &path) const -> os::Result<std
               : error;
         });
     };
+
     return pin_path({ fd_, proc_ }, path, lookup_mode::no_follow_final_symlink)
       .and_then(read_target)
       .transform([](std::string target) {
@@ -845,6 +846,10 @@ struct resolved_parent
 auto resolve_parent(lookup_scope scope, const std::filesystem::path &path)
   -> Result<resolved_parent>
 {
+    if (auto valid = reject_embedded_nul(path); UNLIKELY(!valid)) {
+        return unexpected{ valid.error() };
+    }
+
     auto name = path.filename().string();
     if (UNLIKELY(!is_valid_leaf_name(name))) {
         return unexpected{ std::make_error_code(name.empty() ? std::errc::no_such_file_or_directory
@@ -908,11 +913,17 @@ auto rootfs::create_directory(const std::filesystem::path &path,
 {
     assert(valid());
 
-    if (UNLIKELY(has_trailing_dot_or_dotdot(path))) {
+    if (UNLIKELY(!valid_mkdir_perm(perm))) {
         return unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
-    auto parent_res = resolve_parent({ fd_, proc_ }, path);
+    const auto clean = strip_trailing_slashes(path);
+    if (UNLIKELY(clean.empty())) {
+        return unexpected{ std::make_error_code(path.empty() ? std::errc::no_such_file_or_directory
+                                                             : std::errc::file_exists) };
+    }
+
+    auto parent_res = resolve_parent({ fd_, proc_ }, clean);
     if (UNLIKELY(!parent_res)) {
         return unexpected{ std::move(parent_res).error() };
     }
@@ -929,6 +940,10 @@ auto rootfs::create_directories(const std::filesystem::path &path,
 {
     assert(valid());
 
+    if (auto valid = reject_embedded_nul(path); UNLIKELY(!valid)) {
+        return unexpected{ valid.error() };
+    }
+
     if (UNLIKELY(!valid_mkdir_perm(perms))) {
         return unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
@@ -942,15 +957,18 @@ auto rootfs::create_directories(const std::filesystem::path &path,
         return pin_directory_at(prefix->fd.ref(), ".");
     }
 
-    auto current = std::move(prefix->fd);
+    // An unresolved ".." must fail before the first mkdirat leaves a partial tree.
     auto next_name = prefix->first_unresolved;
+    if (UNLIKELY(std::any_of(next_name, path.end(), [](const std::filesystem::path &name) noexcept {
+            return name.native() == "..";
+        }))) {
+        return unexpected{ std::make_error_code(std::errc::no_such_file_or_directory) };
+    }
+
+    auto current = std::move(prefix->fd);
     const std::filesystem::path dot{ "." };
     while (true) {
         const auto &name = next_name->empty() ? dot : *next_name;
-        if (UNLIKELY(name.native() == "..")) {
-            return unexpected{ std::make_error_code(std::errc::no_such_file_or_directory) };
-        }
-
         const auto parent = current.ref();
 
         auto created = os::mkdirat(parent, name, perms);
@@ -977,11 +995,16 @@ auto rootfs::create_file(const std::filesystem::path &path,
 {
     assert(valid());
 
-    if (UNLIKELY(has_trailing_slash(path) || has_trailing_dot_or_dotdot(path))) {
-        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    if (UNLIKELY(path.empty())) {
+        return unexpected{ std::make_error_code(std::errc::no_such_file_or_directory) };
     }
 
-    if ((flags & open_flag::tmpfile) != open_flag::none) {
+    // O_TMPFILE includes O_DIRECTORY, so testing for any shared bit is insufficient.
+    if (flags.contains(open_flag::tmpfile)) {
+        if (auto valid = reject_embedded_nul(path); UNLIKELY(!valid)) {
+            return unexpected{ valid.error() };
+        }
+
         const open_option options{ flags | open_flag::cloexec, access_mode::read_write };
         return pin_path({ fd_, proc_ }, path, lookup_mode::follow_final_symlink)
           .and_then([options, perm](const os::file_descriptor &dir) {
@@ -989,7 +1012,12 @@ auto rootfs::create_file(const std::filesystem::path &path,
           });
     }
 
-    const open_option options{ flags | open_flag::create | open_flag::no_follow,
+    if (UNLIKELY(flags.contains(open_flag::directory) || has_trailing_slash(path))) {
+        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    }
+
+    const open_option options{ flags | open_flag::create | open_flag::no_follow | open_flag::cloexec
+                                 | open_flag::no_ctty,
                                access_mode::read_write };
     return resolve_parent({ fd_, proc_ }, path)
       .and_then([options, perm](const resolved_parent &parent) {
@@ -1002,7 +1030,7 @@ auto rootfs::create(const std::filesystem::path &path, const entry_spec &entry) 
 {
     assert(valid());
 
-    if (UNLIKELY(has_trailing_slash(path) || has_trailing_dot_or_dotdot(path))) {
+    if (UNLIKELY(has_trailing_slash(path))) {
         return unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
@@ -1017,7 +1045,9 @@ auto rootfs::create(const std::filesystem::path &path, const entry_spec &entry) 
     return std::visit(
       utils::Overload{
         [&](const symlink_spec &spec) -> os::Result<void> {
-            return os::symlinkat(spec.target, dir, name);
+            return reject_embedded_nul(spec.target).and_then([&]() noexcept {
+                return os::symlinkat(spec.target, dir, name);
+            });
         },
         [&](const hardlink_spec &spec) -> os::Result<void> {
             if (UNLIKELY(has_trailing_slash(spec.target))) {
@@ -1046,76 +1076,40 @@ auto rootfs::create(const std::filesystem::path &path, const entry_spec &entry) 
       entry);
 }
 
+namespace {
+
+// Keep the slash on the leaf so the kernel checks the entry it actually modifies.
+auto resolve_rename_operand(lookup_scope scope, const std::filesystem::path &path)
+  -> Result<resolved_parent>
+{
+    if (!has_trailing_slash(path)) {
+        return resolve_parent(scope, path);
+    }
+
+    return resolve_parent(scope, path.parent_path()).transform([](resolved_parent parent) {
+        parent.name.push_back('/');
+        return parent;
+    });
+}
+
+} // namespace
+
 auto rootfs::rename(const std::filesystem::path &source,
                     const std::filesystem::path &destination,
-                    os::sys::rename_flag flag) const -> os::Result<void>
+                    os::sys::rename_flag flag) const noexcept -> os::Result<void>
 {
     assert(valid());
 
     const lookup_scope scope{ fd_, proc_ };
-
-    const auto src_trailing = has_trailing_slash(source);
-    const auto dst_trailing = has_trailing_slash(destination);
-    if (UNLIKELY(has_trailing_dot_or_dotdot(source) || has_trailing_dot_or_dotdot(destination))) {
-        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    const auto from = resolve_rename_operand(scope, source);
+    if (UNLIKELY(!from)) {
+        return unexpected{ from.error() };
     }
 
-    const auto clean_src = src_trailing ? source.parent_path() : source;
-
-    auto source_parent = resolve_parent(scope, clean_src);
-    if (UNLIKELY(!source_parent)) {
-        return unexpected{ std::move(source_parent).error() };
-    }
-
-    std::optional<os::file_descriptor> src_handle;
-    const auto need_src = src_trailing
-      || (flag & os::sys::rename_flag::exchange) != os::sys::rename_flag::none || dst_trailing;
-    if (need_src) {
-        auto src_res = pin_path(scope, clean_src, lookup_mode::follow_final_symlink);
-        if (UNLIKELY(!src_res)) {
-            return unexpected{ std::move(src_res).error() };
-        }
-
-        src_handle = std::move(*src_res);
-    }
-
-    if (src_trailing) {
-        auto st_res =
-          os::fstatat(src_handle->ref(), "", at_flag::empty_path | at_flag::symlink_nofollow);
-
-        if (UNLIKELY(!st_res)) {
-            return unexpected{ std::move(st_res).error() };
-        }
-
-        if (const auto type = os::to_fs_file_type(st_res->st_mode);
-            UNLIKELY(type != std::filesystem::file_type::directory)) {
-            return unexpected{ std::make_error_code(std::errc::not_a_directory) };
-        }
-    }
-
-    auto destination_parent = resolve_parent(scope, destination);
-    if (UNLIKELY(!destination_parent)) {
-        return unexpected{ std::move(destination_parent).error() };
-    }
-
-    if (dst_trailing && (flag & os::sys::rename_flag::exchange) == os::sys::rename_flag::none) {
-        auto st_res =
-          os::fstatat(src_handle->ref(), "", at_flag::empty_path | at_flag::symlink_nofollow);
-        if (UNLIKELY(!st_res)) {
-            return unexpected{ std::move(st_res).error() };
-        }
-
-        if (const auto type = os::to_fs_file_type(st_res->st_mode);
-            UNLIKELY(type != std::filesystem::file_type::directory)) {
-            return unexpected{ std::make_error_code(std::errc::not_a_directory) };
-        }
-    }
-
-    return os::renameat2(source_parent->dir.ref(),
-                         source_parent->name,
-                         destination_parent->dir.ref(),
-                         destination_parent->name,
-                         flag);
+    return resolve_rename_operand(scope, destination)
+      .and_then([&from, flag](const resolved_parent &to) {
+          return os::renameat2(from->dir.ref(), from->name, to.dir.ref(), to.name, flag);
+      });
 }
 
 namespace {
@@ -1123,67 +1117,83 @@ namespace {
 auto unlink_path(lookup_scope scope, const std::filesystem::path &path, at_flag flag) noexcept
   -> Result<void>
 {
-    const bool remove_directory = flag == at_flag::remove_dir;
-    if (UNLIKELY(has_trailing_slash(path) && !remove_directory)) {
-        return unexpected{ std::make_error_code(std::errc::not_a_directory) };
-    }
-
-    if (UNLIKELY(has_trailing_dot_or_dotdot(path))) {
-        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
-    }
-
     const auto clean = strip_trailing_slashes(path);
-    const auto name = clean.filename();
-    if (UNLIKELY(!remove_directory && name.empty())) {
-        return unexpected{ std::make_error_code(std::errc::not_a_directory) };
+    if (clean.empty()) {
+        if (UNLIKELY(path.empty())) {
+            return unexpected{ std::make_error_code(std::errc::no_such_file_or_directory) };
+        }
+
+        return os::unlinkat(scope.root.get(), ".", flag);
     }
 
-    return resolve_parent(scope, clean).and_then([flag](const resolved_parent &parent) {
-        return os::unlinkat(parent.dir.ref(), parent.name, flag);
-    });
+    if (has_trailing_dot_or_dotdot(clean)) {
+        if (auto valid = reject_embedded_nul(clean); UNLIKELY(!valid)) {
+            return unexpected{ valid.error() };
+        }
+
+        // Let unlinkat reject the literal "." or ".." without resolving its referent.
+        return pin_directory_prefix(scope, clean.parent_path())
+          .and_then([&clean, flag](const os::file_descriptor &parent) {
+              return os::unlinkat(parent.ref(), clean.filename(), flag);
+          });
+    }
+
+    return resolve_parent(scope, clean)
+      .and_then([flag, trailing = has_trailing_slash(path)](resolved_parent parent) {
+          if (trailing) {
+              parent.name.push_back('/');
+          }
+
+          return os::unlinkat(parent.dir.ref(), parent.name, flag);
+      });
 }
 
-auto remove_file_or_empty_directory(os::file_descriptor_ref dirfd,
-                                    const std::filesystem::path &path) noexcept -> Result<void>
+enum class removal_step : std::uint8_t { file_or_directory, directory_only, retry_directory };
+
+struct removal_frame
 {
-    auto unlink_res = os::unlinkat(dirfd, path, at_flag::none);
-    if (unlink_res) {
-        return { };
-    }
-
-    auto rmdir_res = os::unlinkat(dirfd, path, at_flag::remove_dir);
-    if (rmdir_res) {
-        return { };
-    }
-
-    std::error_code final_err = (rmdir_res.error() == std::errc::not_a_directory)
-      ? unlink_res.error()
-      : std::move(rmdir_res).error();
-
-    return unexpected{ final_err };
-}
-
-struct removal_task
-{
-    explicit removal_task(resolved_parent &&root) noexcept
-        : entry{ std::move(root) }
+    explicit removal_frame(os::file_descriptor parent,
+                           removal_step first = removal_step::file_or_directory) noexcept
+        : dir{ std::move(parent) }
+        , next{ first }
     {
     }
 
-    removal_task(os::file_descriptor &&parent, std::string_view name)
-        : entry{ std::move(parent), std::string{ name } }
+    os::file_descriptor dir;
+    std::vector<std::string> names;
+    removal_step next;
+
+    auto remove_entry(const std::filesystem::path &name) noexcept -> Result<void>
     {
+        if (next == removal_step::file_or_directory) {
+            auto removed = os::unlinkat(dir.ref(), name, at_flag::none);
+            if (removed || removed.error() != std::errc::is_a_directory) {
+                return removed;
+            }
+
+            next = removal_step::directory_only;
+        }
+
+        return os::unlinkat(dir.ref(), name, at_flag::remove_dir);
     }
 
-    resolved_parent entry;
-    bool scanned{ false };
+    [[nodiscard]] auto can_descend(std::error_code error) const noexcept -> bool
+    {
+        // Never rescan after a concurrent insertion or descend on a permission failure.
+        return next == removal_step::directory_only
+          && (error == std::errc::directory_not_empty || error == std::errc::file_exists);
+    }
+
+    void finish_entry() noexcept
+    {
+        names.pop_back();
+        next = removal_step::file_or_directory;
+    }
 };
 
-auto push_children(os::file_descriptor_ref dir,
-                   utils::span<std::byte> buffer,
-                   std::vector<removal_task> &stack) noexcept -> Result<void>
+auto read_children(removal_frame &frame, utils::span<std::byte> buffer) noexcept -> Result<void>
 {
-    os::directory_reader reader{ dir, buffer };
+    os::directory_reader reader{ frame.dir.ref(), buffer };
     while (true) {
         auto next = reader.next();
         if (UNLIKELY(!next)) {
@@ -1195,56 +1205,55 @@ auto push_children(os::file_descriptor_ref dir,
         }
 
         const auto name = next->value().name();
-        if (name == "." || name == "..") {
-            continue;
+        if (name != "." && name != "..") {
+            frame.names.emplace_back(name);
         }
-
-        auto parent = os::fcntl_dupfd_cloexec(dir, 0);
-        if (UNLIKELY(!parent)) {
-            return unexpected{ parent.error() };
-        }
-
-        stack.emplace_back(std::move(*parent), name);
     }
 }
 
-auto remove_tree(resolved_parent root) noexcept -> Result<void>
+auto remove_tree(resolved_parent root, removal_step first) noexcept -> Result<void>
 {
-    std::vector<removal_task> stack;
-    stack.emplace_back(std::move(root));
+    std::vector<removal_frame> stack;
+    stack.emplace_back(std::move(root.dir), first);
+    stack.back().names.push_back(std::move(root.name));
     auto buffer = std::make_unique<std::array<std::byte, 32768>>();
 
     while (!stack.empty()) {
-        auto &task = stack.back();
-        const auto parent = task.entry.dir.ref();
-        const std::filesystem::path name{ task.entry.name };
-        auto removed = remove_file_or_empty_directory(parent, name);
-        if (removed || removed.error() == std::errc::no_such_file_or_directory) {
+        auto &frame = stack.back();
+        if (frame.names.empty()) {
             stack.pop_back();
             continue;
         }
 
-        if (UNLIKELY(task.scanned)) {
-            return unexpected{ std::make_error_code(std::errc::directory_not_empty) };
+        const std::filesystem::path name{ frame.names.back() };
+        const auto removed = frame.remove_entry(name);
+        if (removed || removed.error() == std::errc::no_such_file_or_directory) {
+            frame.finish_entry();
+            continue;
         }
 
-        // The directory may have been replaced by a symlink since the removal attempt.
+        if (UNLIKELY(!frame.can_descend(removed.error()))) {
+            return unexpected{ removed.error() };
+        }
+
         constexpr open_option options{ open_flag::directory | open_flag::cloexec
                                          | open_flag::no_follow,
                                        access_mode::read_only };
-        const auto dir = os::openat(parent, name, options);
-        if (UNLIKELY(!dir)) {
-            if (dir.error() != std::errc::no_such_file_or_directory) {
-                return unexpected{ dir.error() };
+        auto child = os::openat(frame.dir.ref(), name, options);
+        if (UNLIKELY(!child)) {
+            if (UNLIKELY(child.error() != std::errc::no_such_file_or_directory)) {
+                return unexpected{ child.error() };
             }
 
-            stack.pop_back();
+            frame.finish_entry();
             continue;
         }
 
-        task.scanned = true;
-        if (auto r = push_children(dir->ref(), *buffer, stack); UNLIKELY(!r)) {
-            return r;
+        // Retrying as a file could unlink a replacement after the directory was scanned.
+        frame.next = removal_step::retry_directory;
+        auto &children = stack.emplace_back(std::move(*child));
+        if (auto read = read_children(children, *buffer); UNLIKELY(!read)) {
+            return read;
         }
     }
 
@@ -1269,17 +1278,16 @@ auto rootfs::remove_all(const std::filesystem::path &path) const noexcept -> os:
 {
     assert(valid());
 
-    if (UNLIKELY(has_trailing_dot_or_dotdot(path))) {
-        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
-    }
-
     const auto clean = strip_trailing_slashes(path);
-    const auto &sv = clean.native();
-    if (UNLIKELY(sv.empty() || sv == "/" || sv == "." || sv == "..")) {
+    if (UNLIKELY(clean.empty())) {
         return unexpected{ std::make_error_code(std::errc::invalid_argument) };
     }
 
-    return resolve_parent({ fd_, proc_ }, clean).and_then(remove_tree);
+    const auto first =
+      has_trailing_slash(path) ? removal_step::directory_only : removal_step::file_or_directory;
+    return resolve_parent({ fd_, proc_ }, clean).and_then([first](resolved_parent root) noexcept {
+        return remove_tree(std::move(root), first);
+    });
 }
 
 } // namespace linyaps_box::infra

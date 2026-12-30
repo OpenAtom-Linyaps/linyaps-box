@@ -107,7 +107,7 @@ public:
 
     [[nodiscard]] auto rename(const std::filesystem::path &source,
                               const std::filesystem::path &destination,
-                              os::sys::rename_flag flag = os::sys::rename_flag::none) const
+                              os::sys::rename_flag flag = os::sys::rename_flag::none) const noexcept
       -> os::Result<void>;
 
     [[nodiscard]] auto readlink(const std::filesystem::path &path) const
