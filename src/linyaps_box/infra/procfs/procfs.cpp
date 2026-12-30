@@ -7,8 +7,10 @@
 #include "linyaps_box/infra/procfs/detail/lookup.h"
 #include "linyaps_box/utils/utils.h"
 
+#include <fmt/format.h>
 #include <linux/magic.h>
 
+#include <algorithm>
 #include <system_error>
 #include <utility>
 
@@ -55,6 +57,30 @@ auto procfs::duplicate() const -> os::Result<procfs>
 {
     return os::fcntl_dupfd_cloexec(root_.ref(), 0).transform([](file_descriptor fd) {
         return procfs{ dir_fd{ std::move(fd) } };
+    });
+}
+
+auto procfs::lookup_self_file(const std::filesystem::path &relative,
+                              os::sys::access_mode mode) const
+  -> os::Result<std::optional<file_descriptor>>
+{
+    if (UNLIKELY(mode != os::sys::access_mode::read_only
+                 && mode != os::sys::access_mode::write_only)) {
+        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    }
+
+    if (UNLIKELY(relative.is_absolute() || !relative.has_filename()
+                 || relative.native().find('\0') != std::string::npos
+                 || std::any_of(relative.begin(), relative.end(), [](const auto &part) {
+                        return part == "." || part == "..";
+                    }))) {
+        return unexpected{ std::make_error_code(std::errc::invalid_argument) };
+    }
+
+    detail::proc_lookup lookup{ *this, detail::fallback_policy::enosys_only };
+    return detail::proc_lookup::self_pid(*this).and_then([&lookup, &relative, mode](pid_t pid) {
+        return lookup.try_open(fmt::format("{}/{}", pid, relative.native()),
+                               { open_flag::cloexec | open_flag::no_follow, mode });
     });
 }
 

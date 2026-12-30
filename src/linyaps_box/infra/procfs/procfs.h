@@ -7,6 +7,8 @@
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/result.h"
 
+#include <filesystem>
+#include <optional>
 #include <utility>
 
 namespace linyaps_box::infra {
@@ -21,6 +23,11 @@ class procfs
 public:
     [[nodiscard]] static auto open() -> os::Result<procfs>;
     [[nodiscard]] auto duplicate() const -> os::Result<procfs>;
+
+    [[nodiscard]] auto
+    lookup_self_file(const std::filesystem::path &relative,
+                     os::sys::access_mode mode = os::sys::access_mode::read_only) const
+      -> os::Result<std::optional<os::file_descriptor>>;
 
 private:
     friend class detail::proc_lookup;
