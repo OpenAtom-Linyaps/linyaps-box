@@ -14,7 +14,6 @@
 
 namespace linyaps_box::infra::detail {
 
-using os::dir_fd;
 using os::file_descriptor;
 using os::file_descriptor_ref;
 using os::unexpected;
@@ -24,11 +23,10 @@ using os::sys::open_option;
 
 auto descriptor_access::open(const procfs &proc) -> os::Result<descriptor_access>
 {
-    return proc_lookup::self_pid(proc).and_then([&proc](pid_t owner) {
-        return proc_lookup::open_self_fd_directory(proc).transform([&proc, owner](dir_fd dir) {
-            return descriptor_access{ proc, std::move(dir), owner };
-        });
-    });
+    return proc_lookup::open_self_fd_directory(proc).transform(
+      [&proc](proc_lookup::self_fd_directory fds) noexcept {
+          return descriptor_access{ proc, std::move(fds.dir), fds.owner };
+      });
 }
 
 auto descriptor_access::check_identity() const -> os::Result<void>
