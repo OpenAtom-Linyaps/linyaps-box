@@ -313,23 +313,27 @@ auto required(os::Result<optional_fd> entry) -> os::Result<file_descriptor>
 
 auto proc_lookup::legacy_lookup::start(file_descriptor_ref root) -> os::Result<legacy_lookup>
 {
-    const auto pid = read_self_pid(root);
-    if (UNLIKELY(!pid)) {
-        return unexpected{ pid.error() };
-    }
+    return read_self_pid(root).and_then([root](pid_t pid) {
+        return start(root, pid);
+    });
+}
 
+auto proc_lookup::legacy_lookup::start(file_descriptor_ref root, pid_t pid)
+  -> os::Result<legacy_lookup>
+{
     const auto id = mount_id_from_statx(root);
     if (id && *id) {
-        return legacy_lookup{ root, *pid, source::statx, **id };
+        return legacy_lookup{ root, pid, source::statx, **id };
     }
 
     if (!id && id.error() != std::errc::function_not_supported) {
         return unexpected{ id.error() };
     }
 
-    return mount_id_from_fdinfo(root, root, *pid).transform([&](std::uint64_t value) {
-        return legacy_lookup{ root, *pid, source::fdinfo, value };
-    });
+    return mount_id_from_fdinfo(root, root, pid)
+      .transform([root, pid](std::uint64_t value) noexcept {
+          return legacy_lookup{ root, pid, source::fdinfo, value };
+      });
 }
 
 auto proc_lookup::legacy_lookup::read_mount_id(file_descriptor_ref fd) const
@@ -381,7 +385,7 @@ auto proc_lookup::legacy_lookup::pin(file_descriptor_ref parent,
     return entry;
 }
 
-auto proc_lookup::legacy_lookup::self_fd_directory() const -> os::Result<dir_fd>
+auto proc_lookup::legacy_lookup::open_self_fd_directory() const -> os::Result<dir_fd>
 {
     const auto process = pin(root, fmt::format("{}", self), true);
     if (UNLIKELY(!process)) {
@@ -402,7 +406,7 @@ auto proc_lookup::legacy_lookup::reopen_regular(file_descriptor_ref located, acc
     }
 
     // Reopen the pinned object through its own magic link, never the original name.
-    const auto dir = self_fd_directory();
+    const auto dir = open_self_fd_directory();
     if (UNLIKELY(!dir)) {
         return unexpected{ dir.error() };
     }
@@ -475,9 +479,14 @@ auto proc_lookup::self_pid(const procfs &proc) -> os::Result<pid_t>
     return read_self_pid(proc.root_.ref());
 }
 
-auto proc_lookup::open_self_fd_directory(const procfs &proc) -> os::Result<dir_fd>
+auto proc_lookup::open_self_fd_directory(const procfs &proc) -> os::Result<self_fd_directory>
 {
     // The mounted PID view can differ from getpid() after CLONE_NEWPID.
+    const auto owner = self_pid(proc);
+    if (UNLIKELY(!owner)) {
+        return unexpected{ owner.error() };
+    }
+
     constexpr auto self_resolve =
       openat2_resolve::beneath | openat2_resolve::no_magic_links | openat2_resolve::no_xdev;
     auto attempt = try_kernel(proc.root_,
@@ -485,14 +494,16 @@ auto proc_lookup::open_self_fd_directory(const procfs &proc) -> os::Result<dir_f
                               { directory, std::filesystem::perms::none, self_resolve },
                               descriptor_fallback);
     if (!attempt.fallback) {
-        return std::move(attempt.entry).transform([](file_descriptor fd) {
-            return dir_fd{ std::move(fd) };
+        return std::move(attempt.entry).transform([pid = *owner](file_descriptor fd) noexcept {
+            return self_fd_directory{ dir_fd{ std::move(fd) }, pid };
         });
     }
 
-    return legacy_lookup::start(proc.root_.ref()).and_then([](const legacy_lookup &legacy) {
-        return legacy.self_fd_directory();
-    });
+    return legacy_lookup::start(proc.root_.ref(), *owner)
+      .and_then(&legacy_lookup::open_self_fd_directory)
+      .transform([pid = *owner](dir_fd dir) noexcept {
+          return self_fd_directory{ std::move(dir), pid };
+      });
 }
 
 auto proc_lookup::open(const path &relative, open_option option) -> os::Result<file_descriptor>
@@ -514,7 +525,7 @@ auto proc_lookup::locate(const dir_fd &parent, const path &relative, open_option
                               { option, std::filesystem::perms::none, resolve },
                               policy_);
     if (attempt.fallback) {
-        auto legacy = legacy_lookup::start(root_.ref());
+        auto legacy = legacy_lookup::start(root_.get().ref());
         if (UNLIKELY(!legacy)) {
             return unexpected{ legacy.error() };
         }
