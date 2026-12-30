@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -41,6 +42,8 @@ namespace infra = linyaps_box::infra;
 namespace utils = linyaps_box::utils;
 
 namespace {
+
+using namespace std::string_literals;
 
 auto open_root(std::filesystem::path path) -> os::Result<infra::rootfs>
 {
@@ -762,14 +765,49 @@ auto get_remove_testcases() noexcept -> const std::vector<RemoveCase> &
           RemoveCase::Op::file,
           { "abc/" },
           RemoveCase::Expect::failure_error,
-          std::make_error_code(std::errc::not_a_directory),
+          std::make_error_code(std::errc::no_such_file_or_directory),
+        },
+        {
+          "RemoveFileDirTrailingSlash",
+          RemoveCase::Op::file,
+          { "a/" },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::is_a_directory),
+        },
+        {
+          "RemoveFileDot",
+          RemoveCase::Op::file,
+          { "." },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::is_a_directory),
+        },
+        {
+          "RemoveDirDot",
+          RemoveCase::Op::dir,
+          { "." },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::invalid_argument),
+        },
+        {
+          "RemoveFileDotdot",
+          RemoveCase::Op::file,
+          { ".." },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::is_a_directory),
+        },
+        {
+          "RemoveDirDotdot",
+          RemoveCase::Op::dir,
+          { ".." },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::directory_not_empty),
         },
         {
           "RemoveFileTrailingDotFamily",
           RemoveCase::Op::file,
           { "b/c/file/.", "b/c/file/.." },
           RemoveCase::Expect::failure_error,
-          std::make_error_code(std::errc::invalid_argument),
+          std::make_error_code(std::errc::not_a_directory),
         },
         {
           "RemoveDirNonEmpty",
@@ -786,19 +824,55 @@ auto get_remove_testcases() noexcept -> const std::vector<RemoveCase> &
           std::make_error_code(std::errc::not_a_directory),
         },
         {
-          "RemoveDirTrailingDotFamily",
+          "RemoveDirTrailingDot",
           RemoveCase::Op::dir,
-          { "b/c/.", "b/c/.." },
+          { "b/c/." },
           RemoveCase::Expect::failure_error,
           std::make_error_code(std::errc::invalid_argument),
+        },
+        {
+          "RemoveDirTrailingDotdot",
+          RemoveCase::Op::dir,
+          { "b/c/.." },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::directory_not_empty),
         },
         {
           "RemoveFileTrailingSlash",
           RemoveCase::Op::file,
           { "b/c/file/" },
-          RemoveCase::Expect::failure,
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::not_a_directory),
         },
         { "RemoveDirOnFile", RemoveCase::Op::dir, { "b/c/file" }, RemoveCase::Expect::failure },
+        {
+          "RemoveFileEmpty",
+          RemoveCase::Op::file,
+          { "" },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::no_such_file_or_directory),
+        },
+        {
+          "RemoveDirEmpty",
+          RemoveCase::Op::dir,
+          { "" },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::no_such_file_or_directory),
+        },
+        {
+          "RemoveFileRoot",
+          RemoveCase::Op::file,
+          { "/" },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::is_a_directory),
+        },
+        {
+          "RemoveDirRoot",
+          RemoveCase::Op::dir,
+          { "/" },
+          RemoveCase::Expect::failure_error,
+          std::make_error_code(std::errc::invalid_argument),
+        },
         {
           "RemoveAllRootPath",
           RemoveCase::Op::all,
@@ -930,6 +1004,16 @@ auto get_rename_testcases() noexcept -> const std::vector<RenameCase> &
           std::make_error_code(std::errc::no_such_file_or_directory),
         },
         {
+          // The VFS looks up the source before checking the destination's type.
+          "ExchangeMissingSourceBeforeTrailingSlashCheck",
+          { { "missing", "b/c/file/" } },
+          os::sys::rename_flag::exchange,
+          RenameCase::Expect::failure_error,
+          nullptr,
+          nullptr,
+          std::make_error_code(std::errc::no_such_file_or_directory),
+        },
+        {
           "FileTrailingSlashSrc",
           { { "b/c/file/", "aa" } },
           os::sys::rename_flag::none,
@@ -983,6 +1067,33 @@ auto get_rename_testcases() noexcept -> const std::vector<RenameCase> &
           nullptr,
           nullptr,
           std::make_error_code(std::errc::file_exists),
+        },
+        {
+          "SymlinkTrailingSlashSrc",
+          { { "e/", "new" } },
+          os::sys::rename_flag::none,
+          RenameCase::Expect::failure_error,
+          nullptr,
+          nullptr,
+          std::make_error_code(std::errc::not_a_directory),
+        },
+        {
+          "SymlinkTrailingSlashDst",
+          { { "e", "new/" } },
+          os::sys::rename_flag::none,
+          RenameCase::Expect::failure_error,
+          nullptr,
+          nullptr,
+          std::make_error_code(std::errc::not_a_directory),
+        },
+        {
+          "SymlinkTrailingSlashDstExisting",
+          { { "a", "e/" } },
+          os::sys::rename_flag::none,
+          RenameCase::Expect::failure_error,
+          nullptr,
+          nullptr,
+          std::make_error_code(std::errc::not_a_directory),
         },
         {
           "ExchangeTrailingSlashFailures",
@@ -1522,6 +1633,351 @@ TEST(VfsScoped, OpenAlwaysSetsCloseOnExec)
     }
 }
 
+TEST(VfsScoped, DirectoryFlagAloneDoesNotRequestTmpfile)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto file = root.create_file("missing", os::sys::open_flag::directory);
+    ASSERT_FALSE(file);
+    EXPECT_EQ(file.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "missing"));
+}
+
+namespace {
+
+auto read_text(const std::filesystem::path &p) -> std::string
+{
+    std::ifstream f{ p };
+    return std::string{ std::istreambuf_iterator<char>{ f }, std::istreambuf_iterator<char>{ } };
+}
+
+} // namespace
+
+TEST(VfsWriteContract, CreateFileRejectsEmbeddedNull)
+{
+    TempDir d;
+    write_file(d.path() / "a", "keep");
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto existing = root.create_file(std::filesystem::path{ "a\0b"s });
+    ASSERT_FALSE(existing);
+    EXPECT_EQ(existing.error(), std::errc::invalid_argument);
+    EXPECT_EQ(read_text(d.path() / "a"), "keep");
+
+    const auto missing = root.create_file(std::filesystem::path{ "c\0d"s });
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "c"));
+}
+
+TEST(VfsWriteContract, RejectsEmbeddedNullInParentDirectory)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    ASSERT_TRUE(root.create_directory("parent"));
+    write_file(d.path() / "parent/marker", "keep");
+
+    const std::filesystem::path bad_parent{ "parent\0suffix"s };
+    const auto created = root.create_directory(bad_parent / "child");
+    ASSERT_FALSE(created);
+    EXPECT_EQ(created.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "parent/child"));
+
+    const auto removed = root.remove_file(bad_parent / "marker");
+    ASSERT_FALSE(removed);
+    EXPECT_EQ(removed.error(), std::errc::invalid_argument);
+    EXPECT_EQ(read_text(d.path() / "parent/marker"), "keep");
+}
+
+TEST(VfsWriteContract, CreateDirectoriesRejectsNullBeforeCreatingPrefix)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto path = std::filesystem::path{ "first" } / std::filesystem::path{ "second\0third"s };
+
+    const auto result = root.create_directories(path);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "first"));
+}
+
+TEST(VfsWriteContract, CreateDirectoriesRejectsDotdotInMissingSuffix)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto result = root.create_directories("partial/../next");
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), std::errc::no_such_file_or_directory);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "partial"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "next"));
+}
+
+TEST(VfsWriteContract, CreateDirectoryFollowsMkdirDirectorySemantics)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto first = root.create_directory("first/");
+    ASSERT_TRUE(first) << first.error().message();
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "first"));
+
+    const auto second = root.create_directory("second//");
+    ASSERT_TRUE(second) << second.error().message();
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "second"));
+
+    const auto again = root.create_directory("first/");
+    ASSERT_FALSE(again);
+    EXPECT_EQ(again.error(), std::errc::file_exists);
+
+    const auto empty = root.create_directory("");
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error(), std::errc::no_such_file_or_directory);
+
+    const auto root_path = root.create_directory("/");
+    ASSERT_FALSE(root_path);
+    EXPECT_EQ(root_path.error(), std::errc::file_exists);
+
+    for (const auto *dot : { ".", ".." }) {
+        SCOPED_TRACE(dot);
+        const auto result = root.create_directory(dot);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), std::errc::invalid_argument);
+    }
+
+    write_file(d.path() / "file", "x");
+    const auto under_file = root.create_directory("file/child");
+    ASSERT_FALSE(under_file);
+    EXPECT_EQ(under_file.error(), std::errc::not_a_directory);
+}
+
+TEST(VfsWriteContract, RenameAndRemoveRejectEmbeddedNullBeforeMutating)
+{
+    TempDir d;
+    write_file(d.path() / "a", "keep");
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto bad = std::filesystem::path{ "a\0b"s };
+
+    const auto renamed = root.rename(bad, "moved");
+    ASSERT_FALSE(renamed);
+    EXPECT_EQ(renamed.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "a"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "moved"));
+
+    const auto renamed_dst = root.rename("a", bad);
+    ASSERT_FALSE(renamed_dst);
+    EXPECT_EQ(renamed_dst.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "a"));
+
+    const auto removed = root.remove_file(bad);
+    ASSERT_FALSE(removed);
+    EXPECT_EQ(removed.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "a"));
+
+    const auto removed_all = root.remove_all(bad);
+    ASSERT_FALSE(removed_all);
+    EXPECT_EQ(removed_all.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "a"));
+}
+
+TEST(VfsWriteContract, CreateRejectsEmbeddedNullInLinkInputs)
+{
+    TempDir d;
+    write_file(d.path() / "src", "data");
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto bad = std::filesystem::path{ "dst\0x"s };
+
+    const auto hard_dst = root.create(bad, infra::hardlink_spec{ "src" });
+    ASSERT_FALSE(hard_dst);
+    EXPECT_EQ(hard_dst.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "dst"));
+
+    const auto hard =
+      root.create("hard", infra::hardlink_spec{ std::filesystem::path{ "src\0x"s } });
+    ASSERT_FALSE(hard);
+    EXPECT_EQ(hard.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "hard"));
+
+    const auto sym_dst = root.create(bad, infra::symlink_spec{ "/target" });
+    ASSERT_FALSE(sym_dst);
+    EXPECT_EQ(sym_dst.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "dst"));
+
+    const auto sym =
+      root.create("sym", infra::symlink_spec{ std::filesystem::path{ "/tar\0get"s } });
+    ASSERT_FALSE(sym);
+    EXPECT_EQ(sym.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "sym"));
+}
+
+TEST(VfsWriteContract, CreateFileAlwaysSetsCloseOnExec)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto named = os::throw_if_error(root.create_file("file"));
+    EXPECT_EQ(os::throw_if_error(os::fcntl_getfd(named.ref())), os::sys::fd_flag::cloexec);
+
+    // Without O_EXCL an existing file keeps the old open behavior.
+    const auto reopened = os::throw_if_error(root.create_file("file"));
+    EXPECT_EQ(os::throw_if_error(os::fcntl_getfd(reopened.ref())), os::sys::fd_flag::cloexec);
+
+    const auto exclusive = root.create_file("file", os::sys::open_flag::exclusive);
+    ASSERT_FALSE(exclusive);
+    EXPECT_EQ(exclusive.error(), std::errc::file_exists);
+
+    ASSERT_TRUE(root.create_directory("tmpdir"));
+    const auto tmpfile =
+      root.create_file("tmpdir",
+                       os::sys::open_flag::tmpfile | os::sys::open_flag::exclusive,
+                       tmpfile_perm);
+    if (!tmpfile && tmpfile.error() == std::errc::operation_not_supported) {
+        GTEST_SKIP() << "Filesystem does not support O_TMPFILE";
+    }
+    ASSERT_TRUE(tmpfile) << tmpfile.error().message();
+    EXPECT_EQ(os::throw_if_error(os::fcntl_getfd(tmpfile->ref())), os::sys::fd_flag::cloexec);
+}
+
+TEST(VfsWriteContract, CreateFileTmpfileFollowsDirectorySemantics)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    ASSERT_TRUE(root.create_directory("dir"));
+
+    const auto empty = root.create_file("", os::sys::open_flag::tmpfile, tmpfile_perm);
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error(), std::errc::no_such_file_or_directory);
+
+    for (const auto *path : { ".", "/", "dir", "dir/", "dir/." }) {
+        SCOPED_TRACE(path);
+        const auto file =
+          root.create_file(path,
+                           os::sys::open_flag::tmpfile | os::sys::open_flag::exclusive,
+                           tmpfile_perm);
+        if (!file && file.error() == std::errc::operation_not_supported) {
+            GTEST_SKIP() << "Filesystem does not support O_TMPFILE";
+        }
+        ASSERT_TRUE(file) << path << ": " << file.error().message();
+        EXPECT_EQ(os::to_fs_file_type(os::throw_if_error(os::fstat(file->ref())).st_mode),
+                  std::filesystem::file_type::regular);
+        EXPECT_EQ(os::throw_if_error(os::fcntl_getfd(file->ref())), os::sys::fd_flag::cloexec);
+    }
+}
+
+TEST(VfsWriteContract, RejectsSpecialFinalSegmentsBeforeMutation)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    ASSERT_TRUE(root.create_directory("dir"));
+    write_file(d.path() / "dir" / "marker", "keep");
+
+    for (const auto *path : { "dir/./", "dir/../" }) {
+        SCOPED_TRACE(path);
+        const auto removed = root.remove_all(path);
+        ASSERT_FALSE(removed);
+        EXPECT_EQ(removed.error(), std::errc::invalid_argument);
+        EXPECT_EQ(read_text(d.path() / "dir" / "marker"), "keep");
+    }
+
+    const auto removed_dir = root.remove_directory("dir/./");
+    ASSERT_FALSE(removed_dir);
+    EXPECT_EQ(removed_dir.error(), std::errc::invalid_argument);
+    EXPECT_EQ(read_text(d.path() / "dir" / "marker"), "keep");
+
+    const auto renamed_src = root.rename("dir/./", "renamed");
+    ASSERT_FALSE(renamed_src);
+    EXPECT_EQ(renamed_src.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "dir" / "marker"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "renamed"));
+
+    const auto renamed_dst = root.rename("dir", "renamed/./");
+    ASSERT_FALSE(renamed_dst);
+    EXPECT_EQ(renamed_dst.error(), std::errc::invalid_argument);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "dir" / "marker"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "renamed"));
+}
+
+TEST(VfsWriteContract, RemoveAllTrailingSlashRequiresDirectory)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    write_file(d.path() / "file", "keep");
+    std::filesystem::create_directories(d.path() / "dir/sub");
+    write_file(d.path() / "dir/sub/marker", "keep");
+    std::filesystem::create_directory_symlink("dir", d.path() / "link");
+
+    for (const auto *path : { "file/", "link//" }) {
+        SCOPED_TRACE(path);
+        const auto removed = root.remove_all(path);
+        ASSERT_FALSE(removed);
+        EXPECT_EQ(removed.error(), std::errc::not_a_directory);
+    }
+    EXPECT_EQ(read_text(d.path() / "file"), "keep");
+    EXPECT_TRUE(std::filesystem::is_symlink(d.path() / "link"));
+    EXPECT_EQ(read_text(d.path() / "dir/sub/marker"), "keep");
+
+    ASSERT_TRUE(root.remove_all("link"));
+    EXPECT_FALSE(std::filesystem::is_symlink(d.path() / "link"));
+    EXPECT_EQ(read_text(d.path() / "dir/sub/marker"), "keep");
+    ASSERT_TRUE(root.remove_all("dir//"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "dir"));
+    EXPECT_TRUE(root.remove_all("dir/"));
+}
+
+TEST(VfsWriteContract, RemoveAllHandlesWideDirectories)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    ASSERT_TRUE(root.create_directory("wide"));
+    for (int i = 0; i < 128; ++i) {
+        write_file(d.path() / "wide" / fmt::format("entry-{}", i), "data");
+    }
+    ASSERT_TRUE(root.remove_all("wide"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "wide"));
+}
+
+TEST(VfsWriteContract, RemoveAllStopsBeforeDescendingOnPermissionDenied)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto parent = d.path() / "parent";
+    std::filesystem::create_directories(parent / "child");
+    write_file(parent / "child/marker", "keep");
+
+    constexpr auto read_only =
+      std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec;
+    std::filesystem::permissions(parent, read_only);
+    if (::faccessat(AT_FDCWD, parent.c_str(), W_OK, AT_EACCESS) == 0) {
+        std::filesystem::permissions(parent, std::filesystem::perms::owner_all);
+        GTEST_SKIP() << "requires a caller without write permission on the parent";
+    }
+    const auto removed = root.remove_all("parent/child");
+    std::filesystem::permissions(parent, std::filesystem::perms::owner_all);
+
+    ASSERT_FALSE(removed);
+    EXPECT_EQ(removed.error(), std::errc::permission_denied);
+    EXPECT_EQ(read_text(parent / "child/marker"), "keep");
+}
+
+TEST(VfsWriteContract, RenameTrailingSlashDestinationUsesLeafName)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    ASSERT_TRUE(root.create_directory("src"));
+    const auto renamed = root.rename("src", "dst/");
+    ASSERT_TRUE(renamed) << renamed.error().message();
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "dst"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "src"));
+
+    write_file(d.path() / "file", "x");
+    const auto file_rename = root.rename("file", "file2/");
+    ASSERT_FALSE(file_rename);
+    EXPECT_EQ(file_rename.error(), std::errc::not_a_directory);
+    EXPECT_TRUE(std::filesystem::exists(d.path() / "file"));
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "file2"));
+}
+
 TEST(VfsScoped, ProtectsOnlyTrailingSymlinksInStickyDirectories)
 {
     TempDir d;
@@ -2008,6 +2464,35 @@ TEST(VfsCreate, Fifo)
     EXPECT_TRUE(S_ISFIFO(st->st_mode));
 }
 
+TEST(VfsCreate, FifoRejectsBitsOutsidePermissionMask)
+{
+    const TempDir d;
+    const auto root = open_root(d.path()).value();
+    constexpr auto perm = std::filesystem::perms::unknown;
+    auto r = root.create("myfifo", infra::fifo_spec{ perm });
+    ASSERT_FALSE(r);
+    EXPECT_EQ(r.error(), std::errc::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "myfifo"));
+}
+
+TEST(VfsCreate, CreateDirectoryRejectsInvalidMode)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    for (const auto perm : { invalidmode_perm, std::filesystem::perms::unknown }) {
+        const auto result = root.create_directory("bad", perm);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error(), std::errc::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(d.path() / "bad"));
+    }
+
+    constexpr auto sticky = std::filesystem::perms::all | std::filesystem::perms::sticky_bit;
+    const auto result = root.create_directory("sticky", sticky);
+    ASSERT_TRUE(result) << result.error().message();
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "sticky"));
+}
+
 TEST(VfsCreate, MkdirAllRootPath)
 {
     const auto tree = BasicTree{ };
@@ -2046,4 +2531,51 @@ TEST(VfsRename, RenameRootPath)
         auto r = root.rename("a", dst);
         EXPECT_FALSE(r) << "a -> " << dst << " should be rejected";
     }
+}
+
+TEST(VfsRename, ExchangeRequiresOnlyTheSlashedOperandToBeADirectory)
+{
+    const TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    ASSERT_TRUE(root.create_directory("dir"));
+    write_file(d.path() / "file", "x");
+
+    const auto exchange = os::sys::rename_flag::exchange;
+    ASSERT_TRUE(root.rename("file", "dir//", exchange));
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "file"));
+    EXPECT_EQ(read_text(d.path() / "dir"), "x");
+
+    const auto invalid = root.rename("dir/", "file", exchange);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error(), std::errc::not_a_directory);
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "file"));
+    EXPECT_EQ(read_text(d.path() / "dir"), "x");
+}
+
+TEST(VfsRename, ExchangeTrailingSlashAndDanglingSymlink)
+{
+    const TempDir d;
+    std::filesystem::create_directories(d.path() / "a");
+    std::filesystem::create_directories(d.path() / "b");
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    auto exchanged = root.rename("a", "b/", os::sys::rename_flag::exchange);
+    ASSERT_TRUE(exchanged) << exchanged.error().message();
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "a"));
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "b"));
+
+    write_file(d.path() / "file", "x");
+    auto non_dir_dst = root.rename("a", "file/", os::sys::rename_flag::exchange);
+    ASSERT_FALSE(non_dir_dst);
+    EXPECT_EQ(non_dir_dst.error(), std::errc::not_a_directory);
+    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "a"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(d.path() / "file"));
+
+    std::error_code ec;
+    std::filesystem::create_symlink("missing", d.path() / "dangling", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    auto dangling_exchanged = root.rename("dangling", "file", os::sys::rename_flag::exchange);
+    ASSERT_TRUE(dangling_exchanged) << dangling_exchanged.error().message();
+    EXPECT_TRUE(std::filesystem::is_regular_file(d.path() / "dangling"));
+    EXPECT_TRUE(std::filesystem::is_symlink(d.path() / "file"));
 }
