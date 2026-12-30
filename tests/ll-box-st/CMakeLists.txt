@@ -17,6 +17,7 @@ set(linyaps-box_SMOKE_TESTS
     ./12-bind-host-dev.json
     ./13-pid-extension.json
     ./14-console-size.json
+    ./15-masked-proc-fd.json
 )
 
 foreach(test ${linyaps-box_SMOKE_TESTS})

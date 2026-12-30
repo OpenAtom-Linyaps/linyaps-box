@@ -1,0 +1,21 @@
+{
+	"name": "Restore shared root propagation with /proc/self/fd masked",
+	"process": {
+		"terminal": false,
+		"user": {
+			"uid": 0,
+			"gid": 0
+		},
+		"args": [
+			"/bin/sh",
+			"-c",
+			"test -d /proc/self/fd && test ! -L /proc/self/fd/1 && awk '$5 == \"/\" && / shared:[0-9]+ / {print \"shared\"}' /proc/self/mountinfo"
+		],
+		"cwd": "/"
+	},
+	"linux": {
+		"rootfsPropagation": "shared",
+		"maskedPaths": ["/proc/self/fd"]
+	},
+	"expected": "shared"
+}
