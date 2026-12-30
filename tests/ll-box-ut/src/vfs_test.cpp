@@ -68,16 +68,14 @@ public:
     TempDir &operator=(const TempDir &) = delete;
     TempDir &operator=(TempDir &&) noexcept = default;
 
-    TempDir() noexcept
+    TempDir()
     {
         auto tmpl = std::filesystem::temp_directory_path().string();
         tmpl.append("/linyaps-box-vfs-test-XXXXXX");
 
         auto *p = ::mkdtemp(tmpl.data());
         if (p == nullptr) {
-            fmt::println(std::cerr,
-                         "failed to create test dir: {}",
-                         linyaps_box::os::make_error_code(errno));
+            throw std::system_error{ errno, std::generic_category(), "mkdtemp" };
         }
         path_ = p;
     }
@@ -104,15 +102,16 @@ private:
 
 auto write_file(const std::filesystem::path &p, std::string_view contents) -> void
 {
-    std::ofstream f(p);
+    std::ofstream f{ p };
+    f.exceptions(std::ios::failbit | std::ios::badbit);
     f << contents;
+    f.close();
 }
 
 struct BasicTree
 {
     TempDir root;
     std::filesystem::path base;
-    std::error_code ec;
 
     BasicTree()
     {
@@ -154,6 +153,17 @@ struct BasicTree
         std::filesystem::create_symlink("basic-loop1", base / "loop" / "basic-loop1");
         std::filesystem::create_symlink("/loop/basic-loop2", base / "loop" / "basic-loop2");
         std::filesystem::create_symlink("../loop/basic-loop3", base / "loop" / "basic-loop3");
+    }
+
+    void create_dangling_links() const
+    {
+        std::filesystem::create_directory(base / "dangling");
+        std::filesystem::create_symlink("../a-fake1", base / "dangling/a");
+        std::filesystem::create_symlink("missing", base / "dangling/b");
+        std::filesystem::create_symlink("b/c", base / "dangling/c");
+        std::filesystem::create_symlink("/missing", base / "dangling/d");
+        std::filesystem::create_symlink("d/e", base / "dangling/e");
+        std::filesystem::create_symlink("e", base / "dangling/g");
     }
 
     [[nodiscard]] auto open() const -> infra::rootfs { return open_root(base).value(); }
@@ -337,6 +347,11 @@ class VfsResolve : public ::testing::TestWithParam<ResolveCase>
 TEST_P(VfsResolve, Resolve)
 {
     const auto tree = BasicTree{ };
+    tree.create_dangling_links();
+    std::filesystem::create_directory_symlink(".", tree.base / "c");
+    std::filesystem::create_directory(tree.base / "dangling-tricky");
+    std::filesystem::create_symlink("../dangling/g/..", tree.base / "dangling-tricky/deep1");
+    std::filesystem::create_symlink("/dangling/b/../../a", tree.base / "dangling-tricky/deep2");
     const auto root = tree.open();
     const auto &c = GetParam();
 
@@ -452,8 +467,12 @@ auto get_resolve_testcases() noexcept -> const std::vector<ResolveCase> &
         { "TrailingSlashFailures", { "b/c/file/", "b-file/" }, ResolveCase::Expect::failure },
         {
           "SymlinkLoop",
-          { "loop/basic-loop1", "loop/basic-loop2", "loop/basic-loop3", "loop/link" },
-          ResolveCase::Expect::failure,
+          { "loop/basic-loop1", "loop/basic-loop2", "loop/basic-loop3" },
+          ResolveCase::Expect::failure_error,
+          os::sys::open_flag::none,
+          os::sys::access_mode::path,
+          nullptr,
+          std::make_error_code(std::errc::too_many_symbolic_link_levels),
         },
         {
           "DanglingSymlinks",
@@ -461,6 +480,8 @@ auto get_resolve_testcases() noexcept -> const std::vector<ResolveCase> &
             "a-fake1",
             "a-fake2",
             "a-fake3",
+            "loop/link",
+            "loop/link/../../../b/c/file",
             "dangling-tricky/deep1",
             "dangling-tricky/deep2",
             "dangling/a",
@@ -473,7 +494,11 @@ auto get_resolve_testcases() noexcept -> const std::vector<ResolveCase> &
             "c/a-fake2",
             "c/a-fake3",
           },
-          ResolveCase::Expect::failure,
+          ResolveCase::Expect::failure_error,
+          os::sys::open_flag::none,
+          os::sys::access_mode::path,
+          nullptr,
+          std::make_error_code(std::errc::no_such_file_or_directory),
         },
         {
           "NonLexicalPaths",
@@ -505,19 +530,7 @@ struct ReadlinkCase
 {
     const char *name;
     std::vector<const char *> paths;
-    enum class Expect : uint8_t {
-        target,
-        success,
-        failure,
-        failure_error,
-        success_contains,
-        failure_one_of,
-    } expect;
-
-    const char *target{ nullptr };
-    const char *contains{ nullptr };
     std::error_code error{ };
-    std::vector<std::error_code> errors{ }; // NOLINT
 };
 LINYAPS_BOX_NAMED_PRINTER(ReadlinkCase)
 
@@ -528,43 +541,24 @@ class VfsReadlink : public ::testing::TestWithParam<ReadlinkCase>
 TEST_P(VfsReadlink, Readlink)
 {
     const auto tree = BasicTree{ };
+    tree.create_dangling_links();
+    const auto outside = std::filesystem::absolute(tree.root.path() / "target");
+    write_file(outside, "outside");
+    std::filesystem::create_symlink("../target", tree.base / "escape-link1");
+    std::filesystem::create_symlink(outside, tree.base / "escape-link2");
     const auto root = tree.open();
     const auto &c = GetParam();
 
     for (const auto *path : c.paths) {
         SCOPED_TRACE(path);
-
-        auto target = root.readlink(path);
-        switch (c.expect) {
-        case ReadlinkCase::Expect::target: {
-            ASSERT_TRUE(target) << path << ": " << target.error().message();
-            EXPECT_EQ(*target, c.target) << path;
-        } break;
-        case ReadlinkCase::Expect::success: {
-            ASSERT_TRUE(target) << path << ": " << target.error().message();
-        } break;
-        case ReadlinkCase::Expect::failure: {
-            EXPECT_FALSE(target) << path;
-        } break;
-        case ReadlinkCase::Expect::failure_error: {
-            ASSERT_FALSE(target) << path;
-            EXPECT_TRUE(target.error() == c.error) << path << ": " << target.error().message();
-        } break;
-        case ReadlinkCase::Expect::success_contains: {
-            if (target) {
-                EXPECT_NE(target->native().find(c.contains), std::string::npos) << path;
-            }
-        } break;
-        case ReadlinkCase::Expect::failure_one_of: {
-            if (!target) {
-                auto matched{ false };
-                for (const auto &e : c.errors) {
-                    matched = matched || (target.error() == e);
-                }
-
-                EXPECT_TRUE(matched) << path << ": " << target.error().message();
-            }
-        } break;
+        const auto target = root.readlink(path);
+        if (c.error) {
+            ASSERT_FALSE(target);
+            EXPECT_EQ(target.error(), c.error);
+        } else {
+            ASSERT_TRUE(target) << target.error().message();
+            const auto expected = std::filesystem::read_symlink(tree.base / path);
+            EXPECT_EQ(target->native(), expected.native());
         }
     }
 }
@@ -572,44 +566,18 @@ TEST_P(VfsReadlink, Readlink)
 auto get_readlink_testcases() noexcept -> const std::vector<ReadlinkCase> &
 {
     const static std::vector<ReadlinkCase> readlink_cases{
-        {
-          "ExistingSymlink",
-          { "b-file" },
-          ReadlinkCase::Expect::target,
-          "b/c/file",
-        },
-        {
-          "AbsoluteSymlink",
-          { "e" },
-          ReadlinkCase::Expect::target,
-          "/b/c/d/e",
-        },
-        {
-          "DanglingSymlink",
-          { "a-fake1" },
-          ReadlinkCase::Expect::target,
-          "a/fake",
-        },
-        {
-          "LoopSymlink",
-          { "loop/link" },
-          ReadlinkCase::Expect::target,
-          "a",
-        },
+        { "ExistingSymlink", { "b-file" } },
+        { "AbsoluteSymlink", { "e" } },
+        { "DanglingSymlink", { "a-fake1", "loop/link" } },
+        { "LoopSymlink", { "loop/basic-loop1" } },
         {
           "NonExistent",
-          { "non-exist" },
-          ReadlinkCase::Expect::failure_error,
-          nullptr,
-          nullptr,
+          { "non-exist", "dangling/b/c", "dangling/d/e" },
           std::make_error_code(std::errc::no_such_file_or_directory),
         },
         {
           "NonSymlink",
           { "b/c", "b/c/file", ".", "/" },
-          ReadlinkCase::Expect::failure_error,
-          nullptr,
-          nullptr,
           std::make_error_code(std::errc::invalid_argument),
         },
         {
@@ -624,34 +592,9 @@ auto get_readlink_testcases() noexcept -> const std::vector<ReadlinkCase> &
             "link3/target_abs",
             "link3/target_rel",
           },
-          ReadlinkCase::Expect::success,
         },
-        {
-          "EscapeSymlink",
-          { "escape-link1", "escape-link2" },
-          ReadlinkCase::Expect::success_contains,
-          nullptr,
-          "target",
-        },
-        {
-          "DeepDangling",
-          {
-            "dangling/a",
-            "dangling/b/c",
-            "dangling/c",
-            "dangling/d/e",
-            "dangling/e",
-            "dangling/g",
-          },
-          ReadlinkCase::Expect::failure_one_of,
-          nullptr,
-          nullptr,
-          { },
-          {
-            std::make_error_code(std::errc::no_such_file_or_directory),
-            std::make_error_code(std::errc::permission_denied),
-          },
-        },
+        { "EscapeSymlink", { "escape-link1", "escape-link2" } },
+        { "DeepDangling", { "dangling/a", "dangling/c", "dangling/e", "dangling/g" } },
     };
 
     return readlink_cases;
@@ -710,7 +653,8 @@ TEST_P(VfsRemove, Remove)
         switch (c.expect) {
         case RemoveCase::Expect::success: {
             ASSERT_TRUE(r) << path << ": " << r.error().message();
-            EXPECT_FALSE(std::filesystem::exists(tree.base / path)) << path;
+            EXPECT_EQ(std::filesystem::symlink_status(tree.base / path).type(),
+                      std::filesystem::file_type::not_found);
         } break;
         case RemoveCase::Expect::failure: {
             EXPECT_FALSE(r) << path << " should be rejected";
@@ -898,7 +842,6 @@ struct RenameCase
     os::sys::rename_flag flag{ os::sys::rename_flag::none };
     enum class Expect : uint8_t {
         success,
-        success_optional,
         failure,
         failure_error,
         exchange,
@@ -931,17 +874,6 @@ TEST_P(VfsRename, Rename)
 
             if (c.src_gone != nullptr) {
                 EXPECT_FALSE(std::filesystem::exists(tree.base / c.src_gone)) << c.src_gone;
-            }
-        } break;
-        case RenameCase::Expect::success_optional: {
-            if (r) {
-                if (c.dst_exists != nullptr) {
-                    EXPECT_TRUE(std::filesystem::exists(tree.base / c.dst_exists)) << c.dst_exists;
-                }
-
-                if (c.src_gone != nullptr) {
-                    EXPECT_FALSE(std::filesystem::exists(tree.base / c.src_gone)) << c.src_gone;
-                }
             }
         } break;
         case RenameCase::Expect::failure: {
@@ -1032,7 +964,7 @@ auto get_rename_testcases() noexcept -> const std::vector<RenameCase> &
           "DirTrailingSlashDst",
           { { "a", "aa/" } },
           os::sys::rename_flag::none,
-          RenameCase::Expect::success_optional,
+          RenameCase::Expect::success,
           "aa",
           "a",
         },
@@ -1042,6 +974,7 @@ auto get_rename_testcases() noexcept -> const std::vector<RenameCase> &
           os::sys::rename_flag::none,
           RenameCase::Expect::success,
           "aa",
+          "b/c/d",
         },
         {
           "DirTrailingSlashSrc",
@@ -1236,9 +1169,7 @@ auto get_create_file_testcases() noexcept // NOLINT(readability-function-cogniti
           CreateFileCase::Expect::failure,
           { },
           [](const TempDir &d) {
-              std::error_code ec;
-              std::filesystem::create_symlink("target", d.path() / "mylink", ec);
-              ASSERT_FALSE(ec);
+              std::filesystem::create_symlink("target", d.path() / "mylink");
           },
         },
         {
@@ -1249,9 +1180,7 @@ auto get_create_file_testcases() noexcept // NOLINT(readability-function-cogniti
           CreateFileCase::Expect::failure_error,
           std::make_error_code(std::errc::file_exists),
           [](const TempDir &d) {
-              std::error_code ec;
-              std::filesystem::create_symlink("target", d.path() / "mylink", ec);
-              ASSERT_FALSE(ec);
+              std::filesystem::create_symlink("target", d.path() / "mylink");
           },
         },
         {
@@ -1401,8 +1330,7 @@ struct CreateHardlinkCase
     const char *name;
     std::vector<std::pair<const char *, const char *>> links;
     enum class Expect : uint8_t {
-        success_exists,
-        success_optional_symlink,
+        success,
         failure,
         failure_error,
         failure_one_of,
@@ -1431,14 +1359,15 @@ TEST_P(VfsCreateHardlink, Hardlink)
         SCOPED_TRACE(std::string{ dst } + " -> " + target);
         auto r = root.create(dst, infra::hardlink_spec{ target });
         switch (c.expect) {
-        case CreateHardlinkCase::Expect::success_exists: {
-            ASSERT_TRUE(r) << dst << " -> " << target << ": " << r.error().message();
-            EXPECT_TRUE(std::filesystem::exists(d.path() / dst));
-        } break;
-        case CreateHardlinkCase::Expect::success_optional_symlink: {
-            if (r) {
-                EXPECT_TRUE(std::filesystem::is_symlink(d.path() / dst));
-            }
+        case CreateHardlinkCase::Expect::success: {
+            ASSERT_TRUE(r) << r.error().message();
+            constexpr auto flags = os::sys::at_flag::symlink_nofollow;
+            const auto source = os::fstatat(os::at_base::cwd(), d.path() / target, flags);
+            const auto link = os::fstatat(os::at_base::cwd(), d.path() / dst, flags);
+            ASSERT_TRUE(source) << source.error().message();
+            ASSERT_TRUE(link) << link.error().message();
+            EXPECT_EQ(link->st_dev, source->st_dev);
+            EXPECT_EQ(link->st_ino, source->st_ino);
         } break;
         case CreateHardlinkCase::Expect::failure: {
             EXPECT_FALSE(r) << dst << " -> " << target << " should be rejected";
@@ -1466,7 +1395,7 @@ auto get_create_hardlink_testcases() noexcept -> const std::vector<CreateHardlin
         {
           "HardlinkSuccessFamily",
           { { "dst", "src" }, { "b/c//dst", "src" } },
-          CreateHardlinkCase::Expect::success_exists,
+          CreateHardlinkCase::Expect::success,
           { },
           { },
           [](const TempDir &d) {
@@ -1487,25 +1416,22 @@ auto get_create_hardlink_testcases() noexcept -> const std::vector<CreateHardlin
         {
           "HardlinkToSymlink",
           { { "hardlink", "link" } },
-          CreateHardlinkCase::Expect::success_optional_symlink,
+          CreateHardlinkCase::Expect::success,
           { },
           { },
           [](const TempDir &d) {
-              std::error_code ec;
-              std::filesystem::create_symlink("target", d.path() / "link", ec);
-              ASSERT_FALSE(ec);
+              write_file(d.path() / "target", "data");
+              std::filesystem::create_symlink("target", d.path() / "link");
           },
         },
         {
           "HardlinkToDanglingSymlink",
           { { "hardlink", "dangling" } },
-          CreateHardlinkCase::Expect::success_optional_symlink,
+          CreateHardlinkCase::Expect::success,
           { },
           { },
           [](const TempDir &d) {
-              std::error_code ec;
-              std::filesystem::create_symlink("nonexistent", d.path() / "dangling", ec);
-              ASSERT_FALSE(ec);
+              std::filesystem::create_symlink("nonexistent", d.path() / "dangling");
           },
         },
         {
@@ -1790,24 +1716,28 @@ TEST(VfsWriteContract, CreateRejectsEmbeddedNullInLinkInputs)
     const auto hard_dst = root.create(bad, infra::hardlink_spec{ "src" });
     ASSERT_FALSE(hard_dst);
     EXPECT_EQ(hard_dst.error(), std::errc::invalid_argument);
-    EXPECT_FALSE(std::filesystem::exists(d.path() / "dst"));
+    EXPECT_EQ(std::filesystem::symlink_status(d.path() / "dst").type(),
+              std::filesystem::file_type::not_found);
 
     const auto hard =
       root.create("hard", infra::hardlink_spec{ std::filesystem::path{ "src\0x"s } });
     ASSERT_FALSE(hard);
     EXPECT_EQ(hard.error(), std::errc::invalid_argument);
-    EXPECT_FALSE(std::filesystem::exists(d.path() / "hard"));
+    EXPECT_EQ(std::filesystem::symlink_status(d.path() / "hard").type(),
+              std::filesystem::file_type::not_found);
 
     const auto sym_dst = root.create(bad, infra::symlink_spec{ "/target" });
     ASSERT_FALSE(sym_dst);
     EXPECT_EQ(sym_dst.error(), std::errc::invalid_argument);
-    EXPECT_FALSE(std::filesystem::exists(d.path() / "dst"));
+    EXPECT_EQ(std::filesystem::symlink_status(d.path() / "dst").type(),
+              std::filesystem::file_type::not_found);
 
     const auto sym =
       root.create("sym", infra::symlink_spec{ std::filesystem::path{ "/tar\0get"s } });
     ASSERT_FALSE(sym);
     EXPECT_EQ(sym.error(), std::errc::invalid_argument);
-    EXPECT_FALSE(std::filesystem::exists(d.path() / "sym"));
+    EXPECT_EQ(std::filesystem::symlink_status(d.path() / "sym").type(),
+              std::filesystem::file_type::not_found);
 }
 
 TEST(VfsWriteContract, CreateFileAlwaysSetsCloseOnExec)
@@ -1917,7 +1847,8 @@ TEST(VfsWriteContract, RemoveAllTrailingSlashRequiresDirectory)
     EXPECT_EQ(read_text(d.path() / "dir/sub/marker"), "keep");
 
     ASSERT_TRUE(root.remove_all("link"));
-    EXPECT_FALSE(std::filesystem::is_symlink(d.path() / "link"));
+    EXPECT_EQ(std::filesystem::symlink_status(d.path() / "link").type(),
+              std::filesystem::file_type::not_found);
     EXPECT_EQ(read_text(d.path() / "dir/sub/marker"), "keep");
     ASSERT_TRUE(root.remove_all("dir//"));
     EXPECT_FALSE(std::filesystem::exists(d.path() / "dir"));
@@ -2092,8 +2023,8 @@ TEST_P(VfsCreateDirectories, MkdirAll)
             EXPECT_FALSE(fd) << path << " should be rejected";
         } break;
         case CreateDirectoriesCase::Expect::failure_error: {
-            EXPECT_FALSE(fd);
-            EXPECT_TRUE(fd.error() == c.error) << path << ": " << fd.error().message();
+            ASSERT_FALSE(fd);
+            EXPECT_EQ(fd.error(), c.error);
         } break;
         }
     }
@@ -2204,8 +2135,8 @@ TEST_P(VfsCreateDirectory, CreateDirectory)
         EXPECT_TRUE(std::filesystem::is_directory(d.path() / c.check_dir)) << c.check_dir;
     } break;
     case CreateDirectoryCase::Expect::failure_error: {
-        EXPECT_FALSE(fd);
-        EXPECT_TRUE(fd.error() == c.error) << c.path << ": " << fd.error().message();
+        ASSERT_FALSE(fd);
+        EXPECT_EQ(fd.error(), c.error);
     } break;
     }
 }
@@ -2331,72 +2262,59 @@ TEST(VfsUnscoped, OpenReadsHost)
 TEST(VfsScoped, DotdotClampedAtRoot)
 {
     const TempDir d;
-    write_file(d.path() / "inside.txt", "ok");
-    const auto sibling = std::filesystem::path("/tmp/linyaps-box-vfs-sibling-marker");
-    write_file(sibling, "secret");
-    const auto root = open_root(d.path()).value();
-    auto fd = root.open("../linyaps-box-vfs-sibling-marker",
-                        { os::sys::open_flag{ }, os::sys::access_mode::path });
-    if (fd.has_value()) {
-        std::array<char, 16> buf{ };
-        std::ignore = ::read(fd->get(), buf.data(), 6);
-        EXPECT_STRNE(buf.data(), "secret") << "escaped the root via ..";
-    }
+    const auto base = d.path() / "root";
+    std::filesystem::create_directory(base);
+    write_file(base / "marker", "inside");
+    write_file(d.path() / "marker", "outside");
+    const auto root = os::throw_if_error(open_root(base));
 
-    const auto inside =
-      root.open("inside.txt", { os::sys::open_flag{ }, os::sys::access_mode::path });
-    ASSERT_TRUE(inside.has_value());
-    std::ignore = os::unlinkat(os::at_base::cwd(), sibling, os::sys::at_flag::none);
+    const auto fd =
+      root.open("../marker", { os::sys::open_flag::none, os::sys::access_mode::path });
+
+    ASSERT_TRUE(fd) << fd.error().message();
+    EXPECT_TRUE(std::filesystem::equivalent(os::proc_path(fd->ref()), base / "marker"));
 }
 
 TEST(VfsScoped, SymlinkEscapeRejected)
 {
     const TempDir d;
-    const auto outside = std::filesystem::path("/tmp/linyaps-box-vfs-outside-marker");
-    write_file(outside, "outside-secret");
-    std::error_code ec;
-    std::filesystem::create_symlink(outside, d.path() / "escape", ec);
-    ASSERT_FALSE(ec);
-    const auto root = open_root(d.path()).value();
-    auto fd = root.open("escape", { os::sys::open_flag{ }, os::sys::access_mode::path });
-    EXPECT_FALSE(fd.has_value()) << "should reject symlink escape";
-    if (fd) {
-        std::array<char, 16> buf{ };
-        std::ignore = ::read(fd->get(), buf.data(), 7);
-        EXPECT_STRNE(buf.data(), "outside-secret");
-    }
-    std::ignore = os::unlinkat(os::at_base::cwd(), outside, os::sys::at_flag::none);
+    const auto base = d.path() / "root";
+    std::filesystem::create_directory(base);
+    const auto outside = std::filesystem::absolute(d.path() / "outside");
+    write_file(outside, "outside");
+    std::filesystem::create_symlink(outside, base / "escape");
+    const auto root = os::throw_if_error(open_root(base));
+
+    const auto fd = root.open("escape", { os::sys::open_flag::none, os::sys::access_mode::path });
+
+    ASSERT_FALSE(fd);
+    EXPECT_EQ(fd.error(), std::errc::no_such_file_or_directory);
 }
 
 TEST(VfsScoped, ResolvedPathsNeverEscapeRoot)
 {
-    const auto tree = BasicTree{ };
+    const BasicTree tree;
+    std::filesystem::create_directory(tree.base / "etc");
+    const auto marker = tree.base / "etc/passwd";
+    write_file(marker, "inside");
     const auto root = tree.open();
-    const auto base = tree.base.native();
 
-    const std::array<const char *, 10> paths{
-        "../escape",
-        "../../etc/passwd",
-        "/etc/passwd",
-        "//etc/passwd",
-        "a/../../escape",
-        "b/c/../../../../../../etc/passwd",
-        "root-link1/etc/passwd",
-        "root-link2/etc/passwd",
-        "e/../../../../etc/passwd",
-        "loop/link/../../../etc/passwd",
-    };
-
-    for (const auto *path : paths) {
+    for (const auto *path : {
+           "../etc/passwd",
+           "../../etc/passwd",
+           "/etc/passwd",
+           "//etc/passwd",
+           "a/../../etc/passwd",
+           "b/c/../../../../../../etc/passwd",
+           "root-link1/etc/passwd",
+           "root-link2/etc/passwd",
+           "e/../../../../etc/passwd",
+           "link1/target_rel/../../../etc/passwd",
+         }) {
         SCOPED_TRACE(path);
-        const auto fd = root.open(path, { os::sys::open_flag{ }, os::sys::access_mode::path });
-        if (!fd) {
-            continue; // rejected — containment preserved
-        }
-
-        const auto resolved = std::filesystem::read_symlink(os::proc_path(fd->ref())).native();
-        EXPECT_EQ(resolved.compare(0, base.size(), base), 0)
-          << path << " escaped the root to " << resolved;
+        const auto fd = root.open(path, { os::sys::open_flag::none, os::sys::access_mode::path });
+        ASSERT_TRUE(fd) << fd.error().message();
+        EXPECT_TRUE(std::filesystem::equivalent(os::proc_path(fd->ref()), marker));
     }
 }
 
@@ -2497,15 +2415,11 @@ TEST(VfsCreate, MkdirAllRootPath)
 {
     const auto tree = BasicTree{ };
     const auto root = tree.open();
-    for (const auto *path : { "/", "." }) {
-        auto fd = root.create_directories(path, os::default_dir_perm);
-        ASSERT_TRUE(fd) << path << " should succeed: " << fd.error().message();
-    }
-
-    // ".." resolves to root but may fail EACCES from containment check
-    auto fd = root.create_directories("..", os::default_dir_perm);
-    if (!fd) {
-        EXPECT_TRUE(fd.error() == std::make_error_code(std::errc::permission_denied));
+    for (const auto *path : { "/", ".", ".." }) {
+        SCOPED_TRACE(path);
+        const auto fd = root.create_directories(path, os::default_dir_perm);
+        ASSERT_TRUE(fd) << fd.error().message();
+        EXPECT_TRUE(std::filesystem::equivalent(os::proc_path(fd->ref()), tree.base));
     }
 }
 
@@ -2513,10 +2427,9 @@ TEST(VfsCreate, MkdirAllInvalidMode)
 {
     const TempDir d;
     const auto root = open_root(d.path()).value();
-    // setuid bit should be rejected
-    auto fd = root.create_directories("foo", invalidmode_perm);
-    EXPECT_FALSE(fd) << "setuid mode should be EINVAL";
-    EXPECT_TRUE(fd.error() == std::make_error_code(std::errc::invalid_argument));
+    const auto fd = root.create_directories("foo", invalidmode_perm);
+    ASSERT_FALSE(fd);
+    EXPECT_EQ(fd.error(), std::errc::invalid_argument);
 }
 
 TEST(VfsRename, RenameRootPath)
@@ -2559,10 +2472,12 @@ TEST(VfsRename, ExchangeTrailingSlashAndDanglingSymlink)
     std::filesystem::create_directories(d.path() / "b");
     const auto root = os::throw_if_error(open_root(d.path()));
 
+    write_file(d.path() / "a/marker", "from a");
+    write_file(d.path() / "b/marker", "from b");
     auto exchanged = root.rename("a", "b/", os::sys::rename_flag::exchange);
     ASSERT_TRUE(exchanged) << exchanged.error().message();
-    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "a"));
-    EXPECT_TRUE(std::filesystem::is_directory(d.path() / "b"));
+    EXPECT_EQ(read_text(d.path() / "a/marker"), "from b");
+    EXPECT_EQ(read_text(d.path() / "b/marker"), "from a");
 
     write_file(d.path() / "file", "x");
     auto non_dir_dst = root.rename("a", "file/", os::sys::rename_flag::exchange);
