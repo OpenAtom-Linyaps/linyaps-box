@@ -5,7 +5,6 @@
 // Skipped tests (require root privileges or kernel features not available
 // in non-root CI environments):
 //   - MS_NOSYMFOLLOW mount tests (requires mount with MS_NOSYMFOLLOW)
-//   - fs.protected_symlinks tests (requires chown to change file ownership)
 //   - Character/block device mknod tests (requires CAP_MKNOD)
 //   - RENAME_WHITEOUT tests (requires kernel support and CAP_MKNOD)
 //   - setgid directory tests (requires chown to change directory ownership)
@@ -14,6 +13,8 @@
 
 #include "gtest_compat.h"
 #include "linyaps_box/infra/detail/path_lookup.h"
+#include "linyaps_box/infra/procfs/procfs.h"
+#include "linyaps_box/infra/procfs/sysctl.h"
 #include "linyaps_box/infra/rootfs.h"
 #include "linyaps_box/os/fs.h"
 
@@ -40,6 +41,13 @@ namespace infra = linyaps_box::infra;
 namespace utils = linyaps_box::utils;
 
 namespace {
+
+auto open_root(std::filesystem::path path) -> os::Result<infra::rootfs>
+{
+    return infra::procfs::open().and_then([&](infra::procfs proc) {
+        return infra::rootfs::open(std::move(path), std::move(proc));
+    });
+}
 
 constexpr auto mkdirs_perm = std::filesystem::perms::owner_all | std::filesystem::perms::group_exec
   | std::filesystem::perms::others_exec;
@@ -145,7 +153,7 @@ struct BasicTree
         std::filesystem::create_symlink("../loop/basic-loop3", base / "loop" / "basic-loop3");
     }
 
-    [[nodiscard]] auto open() const -> infra::Root { return infra::Root::open(base).value(); }
+    [[nodiscard]] auto open() const -> infra::rootfs { return open_root(base).value(); }
 };
 
 // Returns the operation's error message, or an empty string on success. Used by
@@ -160,7 +168,7 @@ struct SymlinkedDirCase
 {
     const char *name;
     std::function<void(const TempDir &)> prepare;
-    std::function<std::string(infra::Root &)> op;
+    std::function<std::string(infra::rootfs &)> op;
     std::function<void(const TempDir &)> check;
 };
 LINYAPS_BOX_NAMED_PRINTER(SymlinkedDirCase)
@@ -179,7 +187,7 @@ TEST_P(VfsScopedThroughSymlinkedDir, ThroughSymlinkedDir)
     std::filesystem::create_symlink("real", d.path() / "bin", ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    auto root = infra::Root::open(d.path());
+    auto root = open_root(d.path());
     ASSERT_TRUE(root) << root.error().message();
 
     if (c.prepare) {
@@ -197,7 +205,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
         {
           "MkdirAllThroughSymlinkedDir",
           nullptr,
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.create_directories("bin/foo", os::default_dir_perm));
           },
           [](const TempDir &d) {
@@ -207,7 +215,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
         {
           "CreateFileThroughSymlinkedDir",
           nullptr,
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.create_file("bin/newfile",
                                                      os::sys::open_flag::none,
                                                      os::default_new_file_perm));
@@ -219,7 +227,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
         {
           "CreateDirectoryThroughSymlinkedDir",
           nullptr,
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.create_directory("bin/newdir", os::default_dir_perm));
           },
           [](const TempDir &d) {
@@ -229,7 +237,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
         {
           "CreateSymlinkThroughSymlinkedDir",
           nullptr,
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.create("bin/mylink", infra::symlink_spec{ "/target" }));
           },
           [](const TempDir &d) {
@@ -241,7 +249,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
           [](const TempDir &d) {
               write_file(d.path() / "real" / "target", "data");
           },
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.remove_file("bin/target"));
           },
           [](const TempDir &d) {
@@ -253,8 +261,8 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
           [](const TempDir &d) {
               std::filesystem::create_directories(d.path() / "real" / "subdir");
           },
-          [](infra::Root &root) {
-              return result_message(root.remove_dir("bin/subdir"));
+          [](infra::rootfs &root) {
+              return result_message(root.remove_directory("bin/subdir"));
           },
           [](const TempDir &d) {
               EXPECT_FALSE(std::filesystem::exists(d.path() / "real" / "subdir"));
@@ -267,7 +275,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
               std::filesystem::create_directories(dir);
               write_file(dir / "file", "data");
           },
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.remove_all("bin/target"));
           },
           [](const TempDir &d) {
@@ -279,7 +287,7 @@ auto get_symlinked_dir_testcases() noexcept // NOLINT(readability-function-cogni
           [](const TempDir &d) {
               write_file(d.path() / "real" / "src", "data");
           },
-          [](infra::Root &root) {
+          [](infra::rootfs &root) {
               return result_message(root.rename("bin/src", "bin/dst"));
           },
           [](const TempDir &d) {
@@ -396,6 +404,14 @@ auto get_resolve_testcases() noexcept -> const std::vector<ResolveCase> &
           ResolveCase::Expect::directory,
         },
         { "CompleteFile", { "b/c/file" }, ResolveCase::Expect::regular },
+        {
+          "ParentAfterAbsoluteSymlink",
+          { "//link2/link1_abs/target_abs/../b/c/file", "e/../../.././c/file" },
+          ResolveCase::Expect::content,
+          os::sys::open_flag::none,
+          os::sys::access_mode::read_only,
+          "file content",
+        },
         {
           "SymlinkRelative",
           { "b-file" },
@@ -587,8 +603,11 @@ auto get_readlink_testcases() noexcept -> const std::vector<ReadlinkCase> &
         },
         {
           "NonSymlink",
-          { "b/c", "b/c/file" },
-          ReadlinkCase::Expect::failure,
+          { "b/c", "b/c/file", ".", "/" },
+          ReadlinkCase::Expect::failure_error,
+          nullptr,
+          nullptr,
+          std::make_error_code(std::errc::invalid_argument),
         },
         {
           "ResolvingSymlinks",
@@ -678,7 +697,7 @@ TEST_P(VfsRemove, Remove)
             case RemoveCase::Op::file:
                 return root.remove_file(path);
             case RemoveCase::Op::dir:
-                return root.remove_dir(path);
+                return root.remove_directory(path);
             case RemoveCase::Op::all:
                 return root.remove_all(path);
             }
@@ -1018,7 +1037,7 @@ TEST_P(VfsCreateFile, CreateFile)
     const auto &c = GetParam();
 
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     if (c.prepare) {
         c.prepare(d);
     }
@@ -1201,7 +1220,7 @@ TEST_P(VfsCreateSymlink, Symlink)
     const auto &c = GetParam();
 
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     if (c.prepare) {
         c.prepare(d);
     }
@@ -1292,7 +1311,7 @@ TEST_P(VfsCreateHardlink, Hardlink)
     const auto &c = GetParam();
 
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     if (c.prepare) {
         c.prepare(d);
     }
@@ -1440,6 +1459,145 @@ TEST(VfsDirFd, PinDirectoryRejectsNonDirectories)
     }
 }
 
+TEST(VfsScoped, EmptyPathDoesNotOpenRoot)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    constexpr os::sys::open_option lookup{ os::sys::open_flag::none, os::sys::access_mode::path };
+    const auto empty = root.open("", lookup);
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error(), std::errc::no_such_file_or_directory);
+    EXPECT_TRUE(root.open("/", lookup));
+    EXPECT_TRUE(root.open(".", lookup));
+}
+
+TEST(VfsScoped, RejectsEmbeddedNullBeforeOpeningPrefix)
+{
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const std::filesystem::path name{ std::string{ 'a', '\0', 'b' } };
+    std::filesystem::create_directory(d.path() / "a");
+
+    const auto base = open_root(d.path() / name);
+    ASSERT_FALSE(base);
+    EXPECT_EQ(base.error(), std::errc::invalid_argument);
+    const auto entry = root.open_directory(name);
+    ASSERT_FALSE(entry);
+    EXPECT_EQ(entry.error(), std::errc::invalid_argument);
+}
+
+TEST(VfsScoped, RejectsInvalidOpenOptions)
+{
+    using os::sys::access_mode;
+    using os::sys::open_flag;
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    const auto reject = [&](os::sys::open_option opt) {
+        const auto fd = root.open("missing", opt);
+        ASSERT_FALSE(fd);
+        EXPECT_EQ(fd.error(), std::errc::invalid_argument);
+    };
+    reject({ open_flag::create, access_mode::write_only });
+    reject({ open_flag::exclusive, access_mode::read_only });
+    reject({ open_flag::tmpfile, access_mode::read_write });
+    reject({ open_flag::tmpfile, access_mode::path });
+    reject({ open_flag::non_block, access_mode::path });
+    reject({ open_flag::truncate, access_mode::path });
+    reject({ open_flag::no_ctty, access_mode::path });
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "missing"));
+}
+
+TEST(VfsScoped, OpenAlwaysSetsCloseOnExec)
+{
+    using os::sys::access_mode;
+    TempDir d;
+    const auto root = os::throw_if_error(open_root(d.path()));
+    write_file(d.path() / "file", "data");
+    for (const auto mode : { access_mode::path,
+                             access_mode::read_only,
+                             access_mode::write_only,
+                             access_mode::read_write }) {
+        const auto fd = os::throw_if_error(root.open("file", { os::sys::open_flag::none, mode }));
+        EXPECT_EQ(os::throw_if_error(os::fcntl_getfd(fd.ref())), os::sys::fd_flag::cloexec);
+    }
+}
+
+TEST(VfsScoped, ProtectsOnlyTrailingSymlinksInStickyDirectories)
+{
+    TempDir d;
+    const auto sticky = d.path() / "sticky";
+    std::filesystem::create_directories(sticky / "target");
+    std::filesystem::create_symlink("target", sticky / "link");
+    std::filesystem::create_symlink("link/", sticky / "outer");
+    std::filesystem::create_symlink("link/.", sticky / "inner");
+    if (::lchown((sticky / "link").c_str(), ::geteuid() == 0 ? 1 : 0, -1) != 0) {
+        if (errno == EPERM || errno == EINVAL) {
+            GTEST_SKIP() << "requires a second mapped UID and permission to change ownership";
+        }
+        FAIL() << os::make_error_code(errno);
+    }
+    ASSERT_EQ(::chmod(sticky.c_str(), 01777), 0);
+    const auto root = os::throw_if_error(open_root(sticky));
+    EXPECT_TRUE(root.create_directory("link/child"));
+    EXPECT_TRUE(root.create_directories("outer/new/sub"));
+    EXPECT_TRUE(root.create_directories("link/."));
+    EXPECT_TRUE(root.create_directories("inner"));
+    EXPECT_TRUE(std::filesystem::is_directory(sticky / "target/child"));
+    EXPECT_TRUE(std::filesystem::is_directory(sticky / "target/new/sub"));
+
+    unsigned enabled{ };
+    if (std::ifstream("/proc/sys/fs/protected_symlinks") >> enabled && enabled == 0) {
+        return;
+    }
+    for (const auto *path : { "link", "link/", "outer", "outer/" }) {
+        try {
+            const auto result = root.create_directories(path);
+            ASSERT_FALSE(result) << path;
+            EXPECT_EQ(result.error(), std::errc::permission_denied) << path;
+        } catch (const std::system_error &e) {
+            // Only userspace resolution needs to read through a separate /proc/sys mount.
+            ASSERT_EQ(e.code(), std::errc::cross_device_link) << path;
+            const auto proc = os::throw_if_error(infra::procfs::open());
+            EXPECT_THROW(static_cast<void>(infra::sysctl{ proc }.protected_symlinks()),
+                         std::system_error);
+        }
+    }
+}
+
+TEST(VfsScoped, CreatesMissingSuffixAfterNestedSymlinks)
+{
+    TempDir d;
+    std::filesystem::create_directories(d.path() / "real/sub");
+    std::filesystem::create_symlink("real", d.path() / "b");
+    std::filesystem::create_symlink("b", d.path() / "a");
+    std::filesystem::create_symlink("a/sub", d.path() / "nested");
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto chain = root.create_directories("a/new/child");
+    ASSERT_TRUE(chain) << chain.error().message();
+    EXPECT_TRUE(
+      std::filesystem::equivalent(os::proc_path(chain->ref()), d.path() / "real/new/child"));
+
+    const auto nested = root.create_directories("nested/dir/");
+    ASSERT_TRUE(nested) << nested.error().message();
+    EXPECT_TRUE(
+      std::filesystem::equivalent(os::proc_path(nested->ref()), d.path() / "real/sub/dir"));
+}
+
+TEST(VfsScoped, DoesNotCreateMissingSymlinkTargets)
+{
+    TempDir d;
+    std::filesystem::create_directory(d.path() / "real");
+    std::filesystem::create_symlink("real/absent", d.path() / "broken");
+    std::filesystem::create_symlink("broken/sub", d.path() / "outer");
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto result = root.create_directories("outer/x/y");
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error(), std::errc::not_a_directory);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "real/absent"));
+}
+
 struct CreateDirectoriesCase
 {
     const char *name;
@@ -1500,6 +1658,12 @@ auto get_create_directories_testcases() noexcept -> const std::vector<CreateDire
             { "link1/target_abs/foo", "target/foo" },
             { "link1/target_rel/foo", "target/foo" },
           },
+          mkdirs_perm,
+          CreateDirectoriesCase::Expect::success,
+        },
+        {
+          "MkdirAllAfterLinkToRoot",
+          { { "root-link1/new/sub", "new/sub" } },
           mkdirs_perm,
           CreateDirectoriesCase::Expect::success,
         },
@@ -1572,7 +1736,7 @@ TEST_P(VfsCreateDirectory, CreateDirectory)
     SCOPED_TRACE(c.path);
 
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     if (c.prepare) {
         c.prepare(d);
     }
@@ -1633,24 +1797,28 @@ INSTANTIATE_TEST_SUITE_P(CreateDirectoryCases,
 
 } // namespace
 
-TEST(VfsRoot, OpenFollowsSymlinkedRootfs)
+TEST(VfsRoot, RejectsSymlinkedRootfs)
 {
     const TempDir d;
+    const auto real = d.path() / "real";
+    std::filesystem::create_directories(real);
     const auto link = d.path() / "rootlink";
     std::error_code ec;
-    std::filesystem::create_symlink("/", link, ec);
+    std::filesystem::create_symlink(real, link, ec);
     ASSERT_FALSE(ec) << ec.message();
-    auto root = infra::Root::open(link);
-    ASSERT_TRUE(root.has_value());
-    EXPECT_TRUE(root->valid());
-    EXPECT_EQ(os::current_path(root->ref()), "/");
+    for (const auto &path : { link, std::filesystem::path{ link.native() + "/" } }) {
+        SCOPED_TRACE(path);
+        auto root = open_root(path);
+        ASSERT_FALSE(root);
+        EXPECT_EQ(root.error(), std::errc::not_a_directory);
+    }
 }
 
 TEST(VfsRoot, OpenVariants)
 {
     // "/" directly.
     {
-        auto root = infra::Root::open("/");
+        auto root = open_root("/");
         ASSERT_TRUE(root.has_value());
         EXPECT_TRUE(root->valid());
     }
@@ -1665,7 +1833,7 @@ TEST(VfsRoot, OpenVariants)
         std::filesystem::create_symlink("real", link, ec);
         ASSERT_FALSE(ec) << ec.message();
 
-        auto root = infra::Root::open(link / "rootfs");
+        auto root = open_root(link / "rootfs");
         ASSERT_TRUE(root.has_value());
         EXPECT_TRUE(root->valid());
     }
@@ -1674,7 +1842,7 @@ TEST(VfsRoot, OpenVariants)
     {
         const TempDir d;
         std::filesystem::create_directories(d.path() / "x" / "rootfs");
-        auto root = infra::Root::open(d.path() / "x" / ".." / "x" / "rootfs");
+        auto root = open_root(d.path() / "x" / ".." / "x" / "rootfs");
         ASSERT_TRUE(root.has_value());
         EXPECT_TRUE(root->valid());
     }
@@ -1683,9 +1851,9 @@ TEST(VfsRoot, OpenVariants)
 TEST(VfsRoot, ReopenSucceeds)
 {
     const TempDir d;
-    auto root = infra::Root::open(d.path());
+    auto root = open_root(d.path());
     ASSERT_TRUE(root);
-    auto r = root->reopen();
+    auto r = root->reopen_after_mount();
     ASSERT_TRUE(r) << r.error().message();
     EXPECT_TRUE(root->valid());
     EXPECT_EQ(os::current_path(root->ref()).string(), d.path().string());
@@ -1710,7 +1878,7 @@ TEST(VfsScoped, DotdotClampedAtRoot)
     write_file(d.path() / "inside.txt", "ok");
     const auto sibling = std::filesystem::path("/tmp/linyaps-box-vfs-sibling-marker");
     write_file(sibling, "secret");
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     auto fd = root.open("../linyaps-box-vfs-sibling-marker",
                         { os::sys::open_flag{ }, os::sys::access_mode::path });
     if (fd.has_value()) {
@@ -1733,7 +1901,7 @@ TEST(VfsScoped, SymlinkEscapeRejected)
     std::error_code ec;
     std::filesystem::create_symlink(outside, d.path() / "escape", ec);
     ASSERT_FALSE(ec);
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     auto fd = root.open("escape", { os::sys::open_flag{ }, os::sys::access_mode::path });
     EXPECT_FALSE(fd.has_value()) << "should reject symlink escape";
     if (fd) {
@@ -1784,7 +1952,7 @@ TEST(VfsScoped, RelativeSymlinkResolves)
     std::error_code ec;
     std::filesystem::create_symlink("real.txt", d.path() / "a" / "link", ec);
     ASSERT_FALSE(ec) << ec.message();
-    auto root = infra::Root::open(d.path());
+    auto root = open_root(d.path());
     ASSERT_TRUE(root) << root.error().message();
     auto fd = root->open("a/link", { os::sys::open_flag{ }, os::sys::access_mode::read_only });
     ASSERT_TRUE(fd.has_value());
@@ -1793,10 +1961,44 @@ TEST(VfsScoped, RelativeSymlinkResolves)
     EXPECT_EQ(std::string_view(buf.data(), 6), "inside");
 }
 
+TEST(VfsScoped, VeryLongSymlinkChainIsRejectedConsistently)
+{
+    const TempDir d;
+    std::filesystem::create_directories(d.path() / "real");
+    write_file(d.path() / "real" / "file", "inside");
+    constexpr int chain_length = 200;
+    for (int i = 0; i < chain_length; ++i) {
+        const auto target =
+          i == chain_length - 1 ? std::string{ "real" } : fmt::format("s{}", i + 1);
+        std::error_code ec;
+        std::filesystem::create_symlink(target, d.path() / fmt::format("s{}", i), ec);
+        ASSERT_FALSE(ec) << ec.message();
+    }
+    const auto root = os::throw_if_error(open_root(d.path()));
+
+    const auto opened = root.open("s0/file", { os::sys::open_flag{ }, os::sys::access_mode::path });
+    ASSERT_FALSE(opened);
+    EXPECT_EQ(opened.error(), std::errc::too_many_symbolic_link_levels);
+
+    const auto created = root.create_file("s0/newfile");
+    ASSERT_FALSE(created);
+    EXPECT_EQ(created.error(), std::errc::too_many_symbolic_link_levels);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "real" / "newfile"));
+
+    const auto removed = root.remove_file("s0/file");
+    ASSERT_FALSE(removed);
+    EXPECT_EQ(removed.error(), std::errc::too_many_symbolic_link_levels);
+
+    const auto directories = root.create_directories("s0/newdir");
+    ASSERT_FALSE(directories);
+    EXPECT_EQ(directories.error(), std::errc::too_many_symbolic_link_levels);
+    EXPECT_FALSE(std::filesystem::exists(d.path() / "real" / "newdir"));
+}
+
 TEST(VfsCreate, Fifo)
 {
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     auto r = root.create("myfifo", infra::fifo_spec{ os::default_new_file_perm });
     ASSERT_TRUE(r) << r.error().message();
     auto st = os::fstatat(linyaps_box::os::at_base::cwd(),
@@ -1825,7 +2027,7 @@ TEST(VfsCreate, MkdirAllRootPath)
 TEST(VfsCreate, MkdirAllInvalidMode)
 {
     const TempDir d;
-    const auto root = infra::Root::open(d.path()).value();
+    const auto root = open_root(d.path()).value();
     // setuid bit should be rejected
     auto fd = root.create_directories("foo", invalidmode_perm);
     EXPECT_FALSE(fd) << "setuid mode should be EINVAL";

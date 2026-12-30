@@ -184,46 +184,13 @@ auto openat2(at_base base, const std::filesystem::path &path, const sys::open_ho
         how.resolve.to_raw(),
     };
 
-    constexpr auto scoped_resolve = sys::openat2_resolve::in_root | sys::openat2_resolve::beneath;
-
-    // EAGAIN can be produced spuriously by concurrent renames or mount changes
-    // anywhere on the system. libpathrs, runc and crun all use a budget of 128
-    // attempts, so keep the same order of magnitude and a hard bound.
-    constexpr unsigned max_eagain_retries = 128;
-    auto eagain_retries_left = max_eagain_retries;
-
-    while (true) {
-        const auto fd = static_cast<int>(
-          ::syscall(nr_openat2, base.get(), path.c_str(), &linux_open_how, sizeof(linux_open_how)));
-        if (LIKELY(fd >= 0)) {
-            return os::file_descriptor{ fd };
-        }
-
-        const int error = errno;
-
-        // O_NONBLOCK can signal a conflicting file lease, preserve it for the
-        // caller instead of retrying.
-        if (error == EAGAIN && eagain_retries_left > 0 && how.resolve.intersects(scoped_resolve)
-            && !how.opt.flags().contains(sys::open_flag::non_block)) {
-            --eagain_retries_left;
-            continue;
-        }
-
-        return unexpected{ make_error_code(error) };
+    const auto fd = static_cast<int>(
+      ::syscall(nr_openat2, base.get(), path.c_str(), &linux_open_how, sizeof(linux_open_how)));
+    if (UNLIKELY(fd < 0)) {
+        return unexpected{ make_error_code(errno) };
     }
-}
 
-auto probe_openat2() noexcept -> bool
-{
-    // Make a minimal probe, an absolute path ignores the base and does not
-    // depend on cwd access or permissions. O_PATH requires no read permission.
-    constexpr sys::open_how probe_options{
-        { sys::open_flag::cloexec, sys::access_mode::path },
-        std::filesystem::perms::none,
-        sys::openat2_resolve::no_magic_links | sys::openat2_resolve::in_root,
-    };
-
-    return openat2(at_base::cwd(), "/", probe_options).has_value();
+    return os::file_descriptor{ fd };
 }
 
 auto directory_reader::next() noexcept -> Result<std::optional<dir_entry_view>>

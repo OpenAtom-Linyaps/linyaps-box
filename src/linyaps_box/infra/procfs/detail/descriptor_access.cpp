@@ -49,22 +49,18 @@ auto descriptor_access::check_identity() const -> os::Result<void>
     return { };
 }
 
-auto descriptor_access::fd_path(file_descriptor_ref fd) const -> os::Result<std::filesystem::path>
+auto descriptor_access::fd_path(file_descriptor_ref fd) const -> os::Result<std::string>
 {
     if (auto identity = check_identity(); UNLIKELY(!identity)) {
         return unexpected{ identity.error() };
     }
 
     auto link = os::readlinkat(dir_, fmt::format("{}", fd));
-    if (UNLIKELY(!link)) {
-        return unexpected{ link.error() };
-    }
-
-    if (UNLIKELY(link->empty())) {
+    if (UNLIKELY(link && link->empty())) {
         return unexpected{ std::make_error_code(std::errc::state_not_recoverable) };
     }
 
-    return std::filesystem::path{ std::move(*link) };
+    return link;
 }
 
 auto descriptor_access::reopen_fd(file_descriptor_ref fd, open_option opt) const
