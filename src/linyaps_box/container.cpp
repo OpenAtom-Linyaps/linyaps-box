@@ -10,6 +10,7 @@
 #include "linyaps_box/container_monitor.h"
 #include "linyaps_box/impl/disabled_cgroup_manager.h"
 #include "linyaps_box/infra/process_handle.h"
+#include "linyaps_box/infra/procfs/procfs.h"
 #include "linyaps_box/infra/rootfs.h"
 #include "linyaps_box/infra/unix_socket.h"
 #include "linyaps_box/log/logger.h"
@@ -262,6 +263,7 @@ struct clone_fn_args
     unsigned int preserve_fds;
     linyaps_box::container *container{ nullptr };
     child_message_channel sync;
+    infra::procfs proc;
 };
 
 // NOTE: All function in this namespace are running in the container namespace.
@@ -437,7 +439,7 @@ auto do_remount(const remount_t &mount) -> void
     throw std::runtime_error("remount failed after all fallbacks");
 }
 
-[[nodiscard]] os::file_descriptor ensure_mount_destination(const infra::Root &root,
+[[nodiscard]] os::file_descriptor ensure_mount_destination(const infra::rootfs &root,
                                                            const config::mount &mount,
                                                            bool isDir = false)
 {
@@ -505,7 +507,8 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
     syscall_mount(nullptr, dest_path.c_str(), nullptr, flags, nullptr);
 }
 
-[[nodiscard]] os::file_descriptor do_bind_mount(const infra::Root &root, const config::mount &mount)
+[[nodiscard]] os::file_descriptor do_bind_mount(const infra::rootfs &root,
+                                                const config::mount &mount)
 {
     if (UNLIKELY(!mount.source)) {
         throw std::invalid_argument("bind mount requires source");
@@ -552,7 +555,7 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
       root.open(mount.destination, { os::sys::open_flag::cloexec, os::sys::access_mode::path }));
 }
 
-[[noreturn]] void do_cgroup_mount([[maybe_unused]] const infra::Root &root,
+[[noreturn]] void do_cgroup_mount([[maybe_unused]] const infra::rootfs &root,
                                   [[maybe_unused]] const config::mount &mount,
                                   [[maybe_unused]] std::string_view unified_cgroup_path)
 {
@@ -561,7 +564,7 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
 }
 
 [[nodiscard]] std::optional<remount_t> do_mount(container &container,
-                                                infra::Root &root,
+                                                infra::rootfs &root,
                                                 const config::mount &mount)
 {
     LINYAPS_BOX_LOG_DEBUG(
@@ -677,15 +680,14 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
         need_remount = true;
     }
 
-    // if the mount destination is root, we need to reopen it after mount
-    // to refresh the file descriptor, otherwise it may cause some unexpected behavior
-    const auto maybe_refresh_root = [&root, &mount] {
+    // A descriptor opened before the mount still refers to the covered directory.
+    const auto reopen_if_root_mount = [&root, &mount] {
         if (mount.destination == "/") {
-            os::throw_if_error(root.reopen());
+            os::throw_if_error(root.reopen_after_mount());
         }
     };
 
-    maybe_refresh_root();
+    reopen_if_root_mount();
 
     if (!need_remount) {
         LINYAPS_BOX_LOG_DEBUG("no need to remount");
@@ -707,7 +709,7 @@ auto do_propagation_mount(os::file_descriptor_ref destination, unsigned long fla
         // if not readonly mount, just remount directly
         LINYAPS_BOX_LOG_DEBUG("remount {} directly", mount.destination);
         do_remount(delay_readonly_mount);
-        maybe_refresh_root();
+        reopen_if_root_mount();
         return std::nullopt;
     }
 
@@ -746,7 +748,7 @@ class mounter
     }
 
 public:
-    explicit mounter(infra::Root rootfd, container &container)
+    explicit mounter(infra::rootfs rootfd, container &container)
         : container(container)
         , root(std::move(rootfd))
     {
@@ -819,8 +821,7 @@ public:
             do_remount(ret.value());
         }
 
-        // reopen rootfs after mount to refresh vfs state
-        os::throw_if_error(root.reopen());
+        os::throw_if_error(root.reopen_after_mount());
 
         if (oci_config.root_->readonly) {
             LINYAPS_BOX_LOG_DEBUG("remount bind rootfs to readonly");
@@ -1032,7 +1033,7 @@ public:
 
 private:
     std::reference_wrapper<linyaps_box::container> container;
-    infra::Root root;
+    infra::rootfs root;
     std::vector<remount_t> remounts;
 
     // Creates default device nodes mandated by the OCI runtime spec.
@@ -1195,11 +1196,13 @@ private:
     }
 };
 
-void configure_mounts(container &container, const std::filesystem::path &rootfs)
+void configure_mounts(container &container, const std::filesystem::path &rootfs, infra::procfs proc)
 {
     LINYAPS_BOX_LOG_DEBUG("Configure mounts");
 
-    auto m = std::make_unique<mounter>(os::throw_if_error(infra::Root::open(rootfs)), container);
+    auto m =
+      std::make_unique<mounter>(os::throw_if_error(infra::rootfs::open(rootfs, std::move(proc))),
+                                container);
 
     LINYAPS_BOX_LOG_DEBUG("Processing mount points");
 
@@ -1507,7 +1510,9 @@ void processing_extensions(const oci_config &oci_config)
     LINYAPS_BOX_LOG_DEBUG("Container extensions processing completed");
 }
 
-void configure_terminal(const container &container, protocol::child_message_channel &sync)
+void configure_terminal(const container &container,
+                        protocol::child_message_channel &sync,
+                        infra::procfs proc)
 {
     LINYAPS_BOX_LOG_DEBUG("Configure terminal");
     const auto &process = *container.get_config().process_;
@@ -1525,7 +1530,7 @@ void configure_terminal(const container &container, protocol::child_message_chan
         slave.set_size({ process.console_size_->height, process.console_size_->width, 0, 0 });
     }
 
-    const auto root = os::throw_if_error(infra::Root::open("/"));
+    const auto root = os::throw_if_error(infra::rootfs::open("/", std::move(proc)));
 
     // /dev/console must be a regular file (for bind-mount) or absent.
     // If it is a symlink, remove it
@@ -1627,7 +1632,12 @@ int clone_fn(void *data) noexcept
         std::ignore = security::last_cap();
 
         container_ns::initialize_container(container.get_config(), sync);
-        container_ns::configure_mounts(container, rootfs);
+        // Keep a second owner only if terminal setup needs the same view after pivot_root.
+        const bool terminal = oci_config.process_->terminal.value_or(false);
+        container_ns::configure_mounts(container,
+                                       rootfs,
+                                       terminal ? os::throw_if_error(args.proc.duplicate())
+                                                : std::move(args.proc));
         wait_prestart_hooks_result(oci_config, sync);
         wait_create_runtime_result(oci_config, sync);
 
@@ -1642,13 +1652,9 @@ int clone_fn(void *data) noexcept
                          });
         do_pivot_root(container, rootfs, has_mount_ns);
 
-        // NOTE: Cache the host root fd before pivot_root,
-        // so that O_PATH fd is still usable for /proc/self/fd/<fd>
-        // access from both sides after the root switch if we need in the future.
-
         utils::setsid();
-        if (container.get_config().process_->terminal.value_or(false)) {
-            configure_terminal(container, sync);
+        if (terminal) {
+            configure_terminal(container, sync, std::move(args.proc));
         }
 
         if (container.get_config().process_->user_.umask) {
@@ -1785,7 +1791,9 @@ std::pair<int, parent_message_channel> start_container_process(container &contai
     }
 
     const int clone_flag = static_cast<int>(specconv::generate_clone_flags(namespaces));
-    clone_fn_args args = { options.preserve_fds, &container, std::move(child) };
+    // Capture the runtime mount before clone or setns. Resolve self/fd in the child.
+    auto proc = os::throw_if_error(infra::procfs::open(), "capture runtime procfs");
+    clone_fn_args args = { options.preserve_fds, &container, std::move(child), std::move(proc) };
 
     LINYAPS_BOX_LOG_DEBUG("OCI runtime in runtime namespace: PID={} PIDNS={}",
                           getpid(),

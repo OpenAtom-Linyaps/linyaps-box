@@ -8,7 +8,7 @@
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/result.h"
 
-#include <filesystem>
+#include <string>
 #include <utility>
 
 #include <sys/types.h>
@@ -22,8 +22,7 @@ public:
     [[nodiscard]] static auto open(const procfs &proc) -> os::Result<descriptor_access>;
     static auto open(const procfs &&) -> os::Result<descriptor_access> = delete;
 
-    [[nodiscard]] auto fd_path(os::file_descriptor_ref fd) const
-      -> os::Result<std::filesystem::path>;
+    [[nodiscard]] auto fd_path(os::file_descriptor_ref fd) const -> os::Result<std::string>;
 
     [[nodiscard]] auto reopen_fd(os::file_descriptor_ref fd, os::sys::open_option opt) const
       -> os::Result<os::file_descriptor>;

@@ -578,8 +578,6 @@ private:
                            const std::filesystem::path &path,
                            const sys::open_how &how) noexcept -> Result<os::file_descriptor>;
 
-[[nodiscard]] auto probe_openat2() noexcept -> bool;
-
 [[nodiscard]] auto unlinkat(at_base base,
                             const std::filesystem::path &path,
                             utils::bitflags<sys::at_flag> flags = sys::at_flag::none) noexcept
