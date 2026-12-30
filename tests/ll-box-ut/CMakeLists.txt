@@ -20,6 +20,7 @@ set(linyaps-box_UNIT_TESTS_SOURCE
     src/container_status_test.cpp
     src/date_test.cpp
     src/event_loop_test.cpp
+    src/infra/procfs_test.cpp
     src/log_test.cpp
     src/log_sink_spec_test.cpp
     src/main.cpp

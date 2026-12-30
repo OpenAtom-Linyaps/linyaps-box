@@ -511,6 +511,18 @@ auto proc_lookup::open(const path &relative, open_option option) -> os::Result<f
     return required(locate(root_, relative, option));
 }
 
+auto proc_lookup::try_open(const path &relative, open_option option) -> os::Result<optional_fd>
+{
+    if (!relative.has_parent_path()) {
+        return locate(root_, relative, option);
+    }
+
+    return open(relative.parent_path(), directory)
+      .and_then([this, &relative, option](file_descriptor fd) {
+          return locate(dir_fd{ std::move(fd) }, relative.filename(), option);
+      });
+}
+
 auto proc_lookup::locate(const dir_fd &parent, const path &relative, open_option option)
   -> os::Result<optional_fd>
 {

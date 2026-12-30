@@ -40,6 +40,9 @@ public:
     [[nodiscard]] auto open(const std::filesystem::path &relative, os::sys::open_option option)
       -> os::Result<os::file_descriptor>;
 
+    [[nodiscard]] auto try_open(const std::filesystem::path &relative, os::sys::open_option option)
+      -> os::Result<std::optional<os::file_descriptor>>;
+
 private:
     struct legacy_lookup
     {

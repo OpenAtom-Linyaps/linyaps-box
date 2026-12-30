@@ -32,6 +32,7 @@
 #include "linyaps_box/terminal.h"
 #include "linyaps_box/utils/cgroups.h"
 #include "linyaps_box/utils/enum_formatter.h" // IWYU pragma: keep
+#include "linyaps_box/utils/integral.h"
 #include "linyaps_box/utils/session.h"
 #include "utils/defer.h"
 
@@ -301,24 +302,26 @@ void initialize_container(const oci_config &oci_config, child_message_channel &s
         LINYAPS_BOX_LOG_DEBUG("Set container domainname to {}", oci_config.domainname.value());
         os::throw_if_error(os::setdomainname(oci_config.domainname.value()));
     }
+}
 
-    if (oci_config.process_->oom_score_adj) {
-        const auto score = fmt::format("{}", oci_config.process_->oom_score_adj.value());
-        LINYAPS_BOX_LOG_DEBUG("Set oom score to {}", score);
+void set_oom_score_adj(const infra::procfs &proc, int score)
+{
+    LINYAPS_BOX_LOG_DEBUG("Set oom score to {}", score);
+    const auto file =
+      os::throw_if_error(proc.lookup_self_file("oom_score_adj", os::sys::access_mode::write_only),
+                         "open oom_score_adj");
+    if (!file) {
+        throw std::system_error{ std::make_error_code(std::errc::no_such_file_or_directory),
+                                 "open oom_score_adj" };
+    }
 
-        std::ofstream ofs("/proc/self/oom_score_adj");
-        if (!ofs) {
-            throw std::system_error(errno,
-                                    std::system_category(),
-                                    "failed to open /proc/self/oom_score_adj");
-        }
-
-        ofs << score;
-        if (!ofs) {
-            throw std::system_error(errno,
-                                    std::system_category(),
-                                    "failed to write to /proc/self/oom_score_adj");
-        }
+    utils::chars_buffer<int> buffer;
+    const auto value = utils::write_decimal(utils::span{ buffer }, score);
+    const auto written =
+      os::throw_if_error(os::write(file->ref(), utils::as_bytes(value)), "write oom_score_adj");
+    if (UNLIKELY(written != value.size())) {
+        throw std::system_error{ std::make_error_code(std::errc::io_error),
+                                 "short write to oom_score_adj" };
     }
 }
 
@@ -1632,6 +1635,10 @@ int clone_fn(void *data) noexcept
         std::ignore = security::last_cap();
 
         container_ns::initialize_container(container.get_config(), sync);
+        if (const auto score = oci_config.process_->oom_score_adj) {
+            container_ns::set_oom_score_adj(args.proc, *score);
+        }
+
         // Keep a second owner only if terminal setup needs the same view after pivot_root.
         const bool terminal = oci_config.process_->terminal.value_or(false);
         container_ns::configure_mounts(container,
