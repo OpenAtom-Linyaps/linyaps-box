@@ -152,9 +152,7 @@ void child_setup_terminal(const linyaps_box::config::process &proc,
         slave.set_size({ proc.console_size_->height, proc.console_size_->width, 0, 0 });
     }
 
-    const auto console_fd = std::move(master).take();
-    const auto ref = console_fd.ref();
-    sync.send_console_fd(ref);
+    sync.send_console_fd(master.fd_ref());
 }
 
 void child_apply_environment(const linyaps_box::config::process &proc,

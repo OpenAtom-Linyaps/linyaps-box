@@ -43,6 +43,6 @@ private:
     io::Epoll epoll;
     std::optional<io::Forwarder> in_fwd;
     std::optional<io::Forwarder> out_fwd;
-    std::optional<terminal_slave> host_tty;
+    std::optional<host_terminal> tty;
 };
 } // namespace linyaps_box

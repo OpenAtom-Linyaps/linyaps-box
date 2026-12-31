@@ -24,7 +24,7 @@ namespace {
 
 // Detect a local terminal to mirror window-resize events from.
 // Prefers stdin, then stdout; falls back to /dev/tty.
-auto detect_host_tty() -> std::optional<terminal_slave>
+auto detect_host_tty() -> std::optional<os::file_descriptor>
 {
     LINYAPS_BOX_LOG_DEBUG("detect host available tty");
 
@@ -35,7 +35,7 @@ auto detect_host_tty() -> std::optional<terminal_slave>
             continue;
         }
 
-        return terminal_slave{ os::throw_if_error(os::fcntl_dupfd_cloexec(fd, 0)) };
+        return os::throw_if_error(os::fcntl_dupfd_cloexec(fd, 0));
     }
 
     auto tty_res =
@@ -46,7 +46,7 @@ auto detect_host_tty() -> std::optional<terminal_slave>
 
     auto tty = std::move(*tty_res);
     if (LIKELY(os::isatty(tty))) {
-        return terminal_slave{ std::move(tty) };
+        return tty;
     }
 
     return std::nullopt;
@@ -142,8 +142,8 @@ auto container_monitor::handle_signals() -> void
         }
 
         if (signal == os::signal_number::winch) {
-            if (master && host_tty) {
-                master->resize(host_tty->get_size());
+            if (master && tty) {
+                master->resize(tty->window_size());
             }
 
             continue;
@@ -186,9 +186,10 @@ auto container_monitor::enable_io_forwarding(terminal_master pty,
                                              os::file_descriptor_ref out,
                                              bool mirror_host_size) -> void
 {
-    host_tty = detect_host_tty();
-    if (host_tty) {
-        host_tty->set_raw();
+    if (auto host = detect_host_tty(); host) {
+        tty.emplace(std::move(*host)).enable_raw_mode();
+    } else {
+        tty.reset();
     }
 
     master = std::move(pty);
@@ -196,15 +197,15 @@ auto container_monitor::enable_io_forwarding(terminal_master pty,
     // Mirror the host terminal size to the PTY master only when the OCI
     // config does not specify consoleSize; otherwise the child already
     // applied the configured size, and the host size must not override it.
-    if (host_tty && master && mirror_host_size) {
-        master->resize(host_tty->get_size());
+    if (tty && master && mirror_host_size) {
+        master->resize(tty->window_size());
     }
 
     // The PTY master fd is used bidirectionally: we write stdin into it AND
     // read its output back to stdout.  epoll needs two independent fd
     // registrations, so we duplicate the master fd here.
-    os::throw_if_error(os::set_nonblock(master->fd(), true));
-    master_out = os::throw_if_error(os::fcntl_dupfd_cloexec(master->fd(), 0));
+    os::throw_if_error(os::set_nonblock(master->fd_ref(), true));
+    master_out = os::throw_if_error(os::fcntl_dupfd_cloexec(master->fd_ref(), 0));
 
     // Linux TTY buffer is hardcoded to 4K (N_TTY_BUF_SIZE). Using an 8K buffer
     // allows draining it in one shot and avoiding a redundant read() returning EAGAIN.
@@ -212,7 +213,7 @@ auto container_monitor::enable_io_forwarding(terminal_master pty,
     if (!child_exited) {
         in_fwd.emplace(epoll, buffer_size);
         in_fwd->set_src(in);
-        in_fwd->set_dst(master->fd());
+        in_fwd->set_dst(master->fd_ref());
     }
 
     out_fwd.emplace(epoll, buffer_size);
