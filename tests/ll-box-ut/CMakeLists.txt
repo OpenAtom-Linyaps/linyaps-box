@@ -20,19 +20,31 @@ set(linyaps-box_UNIT_TESTS_SOURCE
     src/container_status_test.cpp
     src/date_test.cpp
     src/event_loop_test.cpp
+    src/infra/path_lookup_test.cpp
     src/infra/procfs_test.cpp
+    src/infra/rootfs/create_directory_test.cpp
+    src/infra/rootfs/create_entry_test.cpp
+    src/infra/rootfs/create_file_test.cpp
+    src/infra/rootfs/fixture.cpp
+    src/infra/rootfs/parent_test.cpp
+    src/infra/rootfs/readlink_test.cpp
+    src/infra/rootfs/remove_test.cpp
+    src/infra/rootfs/rename_test.cpp
+    src/infra/rootfs/resolve_test.cpp
+    src/infra/rootfs/root_test.cpp
     src/log_test.cpp
     src/log_sink_spec_test.cpp
     src/main.cpp
     src/message_channel_test.cpp
+    src/os/fs_test.cpp
     src/parse_proc_stat_test.cpp
     src/ringbuffer_test.cpp
     src/semver_test.cpp
     src/span_test.cpp
     src/stream_test.cpp
+    src/support/temp_dir.cpp
     src/json_test.cpp
     src/utf8_test.cpp
-    src/vfs_test.cpp
 )
 
 set(linyaps-box_UNIT_TESTS_LINK_LIBRARIES PRIVATE "${linyaps-box_LIBRARY}")
