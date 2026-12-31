@@ -19,27 +19,43 @@ namespace linyaps_box {
 class terminal_master
 {
 public:
-    explicit terminal_master(os::file_descriptor master)
-        : master_(std::move(master)) { };
+    explicit terminal_master(os::file_descriptor fd) noexcept
+        : fd{ std::move(fd) }
+    {
+    }
 
-    ~terminal_master() noexcept = default;
+    [[nodiscard]] auto fd_ref() const & noexcept -> os::file_descriptor_ref { return fd.ref(); }
 
-    terminal_master(terminal_master &&) noexcept = default;
-    terminal_master &operator=(terminal_master &&) noexcept = default;
+    [[nodiscard]] auto fd_ref() const && = delete;
 
-    terminal_master(const terminal_master &) = delete;
-    terminal_master &operator=(const terminal_master &) = delete;
-
-    [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(master_); }
-
-    [[nodiscard]] auto fd() const & -> os::file_descriptor_ref { return master_.ref(); }
-
-    [[nodiscard]] auto fd() const && = delete;
-
-    auto resize(struct winsize size) -> void;
+    auto resize(struct winsize size) const -> void;
 
 private:
-    os::file_descriptor master_;
+    os::file_descriptor fd;
+};
+
+class host_terminal
+{
+public:
+    explicit host_terminal(os::file_descriptor fd) noexcept
+        : fd{ std::move(fd) }
+    {
+    }
+
+    ~host_terminal() noexcept;
+
+    host_terminal(const host_terminal &) = delete;
+    auto operator=(const host_terminal &) -> host_terminal & = delete;
+    host_terminal(host_terminal &&) = delete;
+    auto operator=(host_terminal &&) -> host_terminal & = delete;
+
+    [[nodiscard]] auto window_size() const -> winsize;
+
+    auto enable_raw_mode() -> void;
+
+private:
+    os::file_descriptor fd;
+    std::optional<struct termios> original_termios;
 };
 
 class terminal_slave
@@ -48,31 +64,16 @@ public:
     explicit terminal_slave(os::file_descriptor slave)
         : slave_(std::move(slave)) { };
 
-    ~terminal_slave() noexcept;
-
-    terminal_slave(terminal_slave &&) noexcept;
-    terminal_slave &operator=(terminal_slave &&) noexcept;
-
-    terminal_slave(const terminal_slave &) = delete;
-    terminal_slave &operator=(const terminal_slave &) = delete;
-
     auto setup_stdio() -> void;
 
     auto set_size(struct winsize size) -> void;
-
-    auto get_size() -> struct winsize;
-
-    [[nodiscard]] auto take() && -> os::file_descriptor { return std::move(slave_); }
 
     [[nodiscard]] auto fd() const & -> os::file_descriptor_ref { return slave_.ref(); }
 
     [[nodiscard]] auto fd() const && = delete;
 
-    auto set_raw() -> void;
-
 private:
     os::file_descriptor slave_;
-    std::optional<struct termios> termios;
 };
 
 struct pty_data

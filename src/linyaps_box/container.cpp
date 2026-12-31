@@ -1560,9 +1560,7 @@ void configure_terminal(const container &container,
     mount.vfs_flags = utils::bitflags<vfs_flag>{ vfs_flag::bind };
 
     std::ignore = container_ns::do_bind_mount(root, mount);
-    const auto console_fd = std::move(master).take();
-    const auto ref = console_fd.ref();
-    sync.send_console_fd(ref);
+    sync.send_console_fd(master.fd_ref());
 }
 
 int clone_fn(void *data) noexcept
@@ -2365,7 +2363,7 @@ int container::run(run_container_options_t options)
                              if (console_socket) {
                                  os::throw_if_error(console_socket->send_fd(master_fd.ref()));
                              } else {
-                                 master = terminal_master{ std::move(master_fd) };
+                                 master.emplace(std::move(master_fd));
                              }
                          },
                          [&](const auto &) {

@@ -42,27 +42,9 @@ auto create_pty_pair() -> pty_data
     };
 }
 
-auto terminal_master::resize(struct winsize size) -> void
+auto terminal_master::resize(struct winsize size) const -> void
 {
-    os::throw_if_error(os::tcsetwinsize(master_, size), "failed to resize terminal");
-}
-
-terminal_slave::terminal_slave(terminal_slave &&other) noexcept
-    : slave_(std::move(other.slave_))
-    , termios(std::exchange(other.termios, std::nullopt))
-{
-}
-
-terminal_slave &terminal_slave::operator=(terminal_slave &&other) noexcept
-{
-    if (this == &other) {
-        return *this;
-    }
-
-    termios = std::exchange(other.termios, std::nullopt);
-    slave_ = std::move(other.slave_);
-
-    return *this;
+    os::throw_if_error(os::tcsetwinsize(fd, size), "failed to resize terminal");
 }
 
 auto terminal_slave::setup_stdio() -> void
@@ -87,40 +69,35 @@ auto terminal_slave::set_size(struct winsize size) -> void
     os::throw_if_error(os::tcsetwinsize(slave_, size));
 }
 
-auto terminal_slave::set_raw() -> void
+auto host_terminal::window_size() const -> winsize
 {
-    if (termios) {
+    return os::throw_if_error(os::tcgetwinsize(fd), "read host terminal size");
+}
+
+auto host_terminal::enable_raw_mode() -> void
+{
+    if (original_termios) {
         return;
     }
 
-    LINYAPS_BOX_LOG_DEBUG("Set terminal {} to raw mode", slave_);
-
-    auto orig_term = os::throw_if_error(os::tcgetattr(slave_), "failed to get original termios");
-
-    auto raw = orig_term;
+    const auto original = os::throw_if_error(os::tcgetattr(fd), "read host termios");
+    auto raw = original;
     ::cfmakeraw(&raw);
-
-    os::throw_if_error(os::tcsetattr(slave_, os::sys::optional_action::now, raw),
-                       "failed to set raw mode to slave pty");
-
-    termios = orig_term;
+    os::throw_if_error(os::tcsetattr(fd, os::sys::optional_action::now, raw),
+                       "enable raw mode on host terminal");
+    original_termios = original;
 }
 
-auto terminal_slave::get_size() -> struct winsize
+host_terminal::~host_terminal() noexcept
 {
-    return os::throw_if_error(os::tcgetwinsize(slave_));
-}
-
-terminal_slave::~terminal_slave() noexcept
-
-try {
-    if (termios && slave_.valid()) {
-        os::tcsetattr(slave_, os::sys::optional_action::now, termios.value());
+    if (!original_termios) {
+        return;
     }
-} catch (std::exception &e) {
-    LINYAPS_BOX_LOG_ERROR("Failed to restore terminal:{}", e.what());
-} catch (...) {
-    LINYAPS_BOX_LOG_ERROR("Failed to restore terminal: unknown exception");
+
+    const auto restored = os::tcsetattr(fd, os::sys::optional_action::now, *original_termios);
+    if (UNLIKELY(!restored)) {
+        LINYAPS_BOX_LOG_ERROR_ERRNO(restored.error().value(), "failed to restore host termios");
+    }
 }
 
 } // namespace linyaps_box
