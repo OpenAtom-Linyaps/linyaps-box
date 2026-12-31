@@ -8,18 +8,14 @@
 #include "linyaps_box/os/fs.h"
 #include "linyaps_box/os/io.h"
 #include "linyaps_box/os/result.h"
+#include "support/temp_dir.h"
 
 #include <array>
-#include <cerrno>
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
-
-#include <unistd.h>
 
 namespace io = linyaps_box::io;
 namespace os = linyaps_box::os;
@@ -27,48 +23,7 @@ namespace utils = linyaps_box::utils;
 
 namespace {
 
-// A temp directory removed on destruction, so a failing assertion cannot leak it.
-class temp_dir
-{
-public:
-    temp_dir()
-    {
-        auto tmpl = std::filesystem::temp_directory_path().string();
-        tmpl.append("/linyaps-box-stream-test-XXXXXX");
-
-        const auto *created = ::mkdtemp(tmpl.data());
-        if (created == nullptr) {
-            throw std::system_error{ errno, std::generic_category(), "mkdtemp" };
-        }
-
-        path_ = created;
-    }
-
-    ~temp_dir()
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-
-    temp_dir(const temp_dir &) = delete;
-    temp_dir(temp_dir &&) = delete;
-    temp_dir &operator=(const temp_dir &) = delete;
-    temp_dir &operator=(temp_dir &&) = delete;
-
-    [[nodiscard]] auto path() const noexcept -> const std::filesystem::path & { return path_; }
-
-    [[nodiscard]] auto write(const std::filesystem::path &name, std::string_view content) const
-      -> std::filesystem::path
-    {
-        const auto file = path_ / name;
-        std::ofstream out{ file, std::ios::binary | std::ios::trunc };
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        return file;
-    }
-
-private:
-    std::filesystem::path path_;
-};
+using linyaps_box::test::TempDir;
 
 auto open_for_reading(const std::filesystem::path &path) -> os::Result<os::file_descriptor>
 {
@@ -78,7 +33,7 @@ auto open_for_reading(const std::filesystem::path &path) -> os::Result<os::file_
 // The path overload takes its size hint from st_size, so this is the single-read path.
 TEST(StreamReadAll, ReadsRegularFile)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("config.json", R"({"ociVersion":"1.3.0"})");
 
     EXPECT_EQ(os::throw_if_error(io::read_all(file)), R"({"ociVersion":"1.3.0"})");
@@ -87,7 +42,7 @@ TEST(StreamReadAll, ReadsRegularFile)
 // The bytes are returned verbatim: a NUL is content here, not a terminator.
 TEST(StreamReadAll, KeepsEmbeddedNulBytes)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const std::string content{ "a\0b", 3 };
     const auto file = dir.write("binary", content);
 
@@ -98,7 +53,7 @@ TEST(StreamReadAll, KeepsEmbeddedNulBytes)
 
 TEST(StreamReadAll, EmptyFileIsEmpty)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("empty", "");
 
     EXPECT_TRUE(os::throw_if_error(io::read_all(file)).empty());
@@ -108,7 +63,7 @@ TEST(StreamReadAll, EmptyFileIsEmpty)
 // return everything.
 TEST(StreamReadAll, GrowsPastASmallHint)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const std::string content(5000, 'x');
     const auto file = dir.write("big", content);
 
@@ -118,7 +73,7 @@ TEST(StreamReadAll, GrowsPastASmallHint)
 
 TEST(StreamReadAll, ShrinksAfterAnOverlargeHint)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("small", "hello");
 
     auto fd = os::throw_if_error(open_for_reading(file));
@@ -137,7 +92,7 @@ TEST(StreamReadAll, ReadsAFileWithoutASizeHint)
 // The fd overload starts at the descriptor's current offset.
 TEST(StreamReadAll, ReadsFromTheCurrentOffset)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("offset", "0123456789");
 
     auto fd = os::throw_if_error(open_for_reading(file));
@@ -150,7 +105,7 @@ TEST(StreamReadAll, ReadsFromTheCurrentOffset)
 // A directory opens read-only, so the regular-file check is what rejects it.
 TEST(StreamReadAll, RejectsNonRegularFile)
 {
-    const temp_dir dir;
+    const TempDir dir;
 
     const auto content = io::read_all(dir.path());
     ASSERT_FALSE(content);
@@ -159,7 +114,7 @@ TEST(StreamReadAll, RejectsNonRegularFile)
 
 TEST(StreamReadAll, ReportsMissingFile)
 {
-    const temp_dir dir;
+    const TempDir dir;
 
     const auto content = io::read_all(dir.path() / "missing");
     ASSERT_FALSE(content);
@@ -168,7 +123,7 @@ TEST(StreamReadAll, ReportsMissingFile)
 
 TEST(StreamReadTo, ReadsWholeFile)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("values", "1234567890");
     auto fd = os::throw_if_error(open_for_reading(file));
 
@@ -183,7 +138,7 @@ TEST(StreamReadTo, ReadsWholeFile)
 
 TEST(StreamReadTo, EmptyFileReturnsZero)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("empty", "");
     auto fd = os::throw_if_error(open_for_reading(file));
 
@@ -195,7 +150,7 @@ TEST(StreamReadTo, EmptyFileReturnsZero)
 
 TEST(StreamReadTo, ExactFitSucceeds)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("exact", "hello");
     auto fd = os::throw_if_error(open_for_reading(file));
 
@@ -207,7 +162,7 @@ TEST(StreamReadTo, ExactFitSucceeds)
 
 TEST(StreamReadTo, RejectsDataBeyondOutput)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("large", "hello!");
     auto fd = os::throw_if_error(open_for_reading(file));
 
@@ -219,7 +174,7 @@ TEST(StreamReadTo, RejectsDataBeyondOutput)
 
 TEST(StreamReadTo, HandlesEmptyOutput)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto empty = dir.write("empty", "");
     auto empty_fd = os::throw_if_error(open_for_reading(empty));
 
@@ -236,7 +191,7 @@ TEST(StreamReadTo, HandlesEmptyOutput)
 
 TEST(StreamReadTo, ReadsFromCurrentOffset)
 {
-    const temp_dir dir;
+    const TempDir dir;
     const auto file = dir.write("offset", "0123456789");
     auto fd = os::throw_if_error(open_for_reading(file));
 
